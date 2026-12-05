@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import vn.edu.sales.application.port.out.ProductCatalogCache;
+import vn.edu.sales.infrastructure.cache.CacheInvalidationMode;
 import vn.edu.sales.infrastructure.cache.RedisProductCatalogCache;
 
 import java.time.Duration;
@@ -23,8 +24,10 @@ public class ProductCacheConfig {
             StringRedisTemplate redis, ObjectMapper objectMapper,
             @Value("${app.cache.products.key-prefix:store}") String prefix,
             @Value("${app.cache.products.detail-ttl:PT10M}") Duration detailTtl,
-            @Value("${app.cache.products.list-ttl:PT1M}") Duration listTtl) {
-        return new RedisProductCatalogCache(redis, objectMapper, prefix, detailTtl, listTtl);
+            @Value("${app.cache.products.list-ttl:PT1M}") Duration listTtl,
+            @Value("${app.cache.products.invalidation-mode:full}") String invalidationMode) {
+        return new RedisProductCatalogCache(redis, objectMapper, prefix, detailTtl, listTtl,
+                CacheInvalidationMode.parse(invalidationMode));
     }
 
     @Bean
@@ -34,8 +37,8 @@ public class ProductCacheConfig {
     }
 
     /**
-     * Khi Redis mất kết nối, Lettuce mặc định xếp hàng lệnh tới hết timeout. Từ chối ngay để
-     * request rơi về database thay vì chờ Redis.
+     * When Redis loses its connection, Lettuce queues commands until they time out by default.
+     * Reject them immediately so requests fall back to the database instead of waiting for Redis.
      */
     @Bean
     LettuceClientConfigurationBuilderCustomizer failFastWhenRedisIsDown() {

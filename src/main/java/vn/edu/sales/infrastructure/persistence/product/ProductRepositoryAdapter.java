@@ -6,9 +6,13 @@ import vn.edu.sales.application.port.out.ProductCatalogCache;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.domain.model.Product;
+import vn.edu.sales.domain.model.ProductChange;
 import vn.edu.sales.domain.model.ProductStatus;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -16,7 +20,12 @@ public class ProductRepositoryAdapter implements ProductRepository {
     private final SpringDataProductRepository repository;
     private final ProductCatalogCache cache;
 
-    /** Mọi thay đổi sản phẩm (admin, kho, đặt/hủy đơn) đều đi qua save/saveAll nên xóa cache tại đây. */
+    /**
+     * All product changes (admin, inventory, order placement/cancellation) go through save/saveAll,
+     * so cache notifications are sent here.
+     * The adapter tells the cache what kind of change occurred, so it does not have to invalidate
+     * the list every time inventory is reduced.
+     */
     public ProductRepositoryAdapter(SpringDataProductRepository repository, ProductCatalogCache cache) {
         this.repository = repository;
         this.cache = cache;
@@ -24,12 +33,9 @@ public class ProductRepositoryAdapter implements ProductRepository {
 
     @Override
     public Product save(Product product) {
-        ProductJpaEntity entity = new ProductJpaEntity(
-                product.id(), product.sku(), product.name(), product.description(), product.price(),
-                product.stockQuantity(), product.status(), product.version()
-        );
-        Product saved = toDomain(repository.saveAndFlush(entity));
-        cache.evictProducts(List.of(saved.id()));
+        Product before = currentState(product.id());
+        Product saved = toDomain(repository.saveAndFlush(toEntity(product)));
+        cache.onProductsChanged(Map.of(saved.id(), ProductChange.between(before, saved)));
         return saved;
     }
 
@@ -60,17 +66,42 @@ public class ProductRepositoryAdapter implements ProductRepository {
 
     @Override
     public List<Product> saveAll(List<Product> products) {
-        List<ProductJpaEntity> entities = products.stream().map(product -> new ProductJpaEntity(
-                product.id(), product.sku(), product.name(), product.description(), product.price(),
-                product.stockQuantity(), product.status(), product.version())).toList();
-        List<Product> saved = repository.saveAll(entities).stream().map(this::toDomain).toList();
-        cache.evictProducts(saved.stream().map(Product::id).toList());
+        Map<Long, Product> before = new HashMap<>();
+        for (Product product : products) {
+            Product current = currentState(product.id());
+            if (current != null) before.put(product.id(), current);
+        }
+        List<Product> saved = repository.saveAll(products.stream().map(this::toEntity).toList()).stream()
+                .map(this::toDomain)
+                .toList();
+        Map<Long, ProductChange> changes = new LinkedHashMap<>();
+        for (Product product : saved) {
+            changes.merge(product.id(), ProductChange.between(before.get(product.id()), product),
+                    ProductChange::strongest);
+        }
+        cache.onProductsChanged(changes);
         return saved;
     }
 
     @Override
     public boolean existsBySku(String sku) {
         return repository.existsBySku(sku);
+    }
+
+    /**
+     * The current state for comparison. In an order-placement transaction, the products have already
+     * been loaded (and locked) by findAllByIdsForUpdate, so findById retrieves them from the persistence
+     * context without issuing an additional SQL query.
+     */
+    private Product currentState(Long id) {
+        return id == null ? null : repository.findById(id).map(this::toDomain).orElse(null);
+    }
+
+    private ProductJpaEntity toEntity(Product product) {
+        return new ProductJpaEntity(
+                product.id(), product.sku(), product.name(), product.description(), product.price(),
+                product.stockQuantity(), product.status(), product.version()
+        );
     }
 
     private Product toDomain(ProductJpaEntity entity) {

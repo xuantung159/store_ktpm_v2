@@ -29,13 +29,13 @@ spring:
 
   data:
     redis:
-      # Chỉ dùng Redis làm cache, không dùng Redis repository.
+      # Use Redis only as a cache, not for Redis repositories.
       repositories:
         enabled: false
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
-      # Timeout ngắn: Redis chậm/chết thì rơi về database thay vì treo request.
+      # Short timeout: if Redis is slow or unavailable, fall back to the database instead of hanging the request.
       timeout: ${REDIS_TIMEOUT:500ms}
       connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
 
@@ -44,25 +44,29 @@ server:
 
 app:
   jwt:
-    # Chỉ dùng cho H2 local. Profile mysql bắt buộc đặt JWT_SECRET.
+    # For local H2 only. The mysql profile requires JWT_SECRET to be set.
     secret: ${JWT_SECRET:c2luZ2xlLXN0b3JlLXNlcnZpY2UtbG9jYWwtb25seS1zZWNyZXQtMjAyNi1jaGFuZ2UtbWU=}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   seed:
     enabled: true
   security:
     login:
-      # Khóa tạm một email sau N lần đăng nhập sai trong khoảng lock-duration.
+      # Temporarily lock an email after N failed login attempts within lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}
   cache:
     products:
-      # Tắt mặc định (H2 local/test không cần Redis). compose.yaml bật lên.
+      # Disabled by default (H2 local/test does not need Redis). compose.yaml enables it.
       enabled: ${PRODUCT_CACHE_ENABLED:false}
       key-prefix: ${PRODUCT_CACHE_KEY_PREFIX:store}
       detail-ttl: ${PRODUCT_CACHE_DETAIL_TTL:PT10M}
       list-ttl: ${PRODUCT_CACHE_LIST_TTL:PT1M}
+      # Takes effect only when enabled=true. Task 3.1 (E4 vs E4b):
+      #   full      = Phase 1: every product write (including inventory deduction after an order) invalidates the entire list cache.
+      #   selective = invalidate the list only when the catalog changes or stock crosses the out-of-stock threshold (>0 <-> 0).
+      invalidation-mode: ${PRODUCT_CACHE_INVALIDATION_MODE:full}
   cors:
-    # Danh sách origin cách nhau bởi dấu phẩy; để trống = chỉ same-origin.
+    # Comma-separated list of origins; leave empty to allow same-origin only.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
 
 springdoc:
