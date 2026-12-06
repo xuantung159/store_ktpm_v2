@@ -7,7 +7,10 @@ import vn.edu.sales.domain.model.Order;
 import vn.edu.sales.domain.model.OrderItem;
 import vn.edu.sales.domain.model.OrderStatus;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 @Repository
@@ -30,6 +33,15 @@ public class OrderRepositoryAdapter implements OrderRepository {
     @Override
     public Optional<Order> findById(Long id) {
         return repository.findWithItemsById(id).map(this::toDomain);
+    }
+
+    @Override
+    public List<Order> findAllByIdsWithItems(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        Map<Long, OrderJpaEntity> byId = new HashMap<>();
+        for (OrderJpaEntity entity : repository.findAllWithItemsByIdIn(ids)) byId.put(entity.getId(), entity);
+        // SQL IN không đảm bảo thứ tự: trả đúng thứ tự trang đã sắp xếp (created_at DESC, id DESC).
+        return ids.stream().map(byId::get).filter(Objects::nonNull).map(this::toDomain).toList();
     }
 
     @Override

@@ -1,5 +1,6 @@
 package vn.edu.sales.infrastructure.persistence.order;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.OrderSearchStore;
@@ -8,6 +9,7 @@ import vn.edu.sales.domain.model.OrderStatus;
 import java.util.List;
 
 @Repository
+@ConditionalOnProperty(name = "app.order.search-mode", havingValue = "n_plus_one", matchIfMissing = true)
 public class JdbcOrderSearchStore implements OrderSearchStore {
     private static final String FILTER = " FROM orders WHERE (? IS NULL OR user_id=?) " +
             "AND (? IS NULL OR status=?) AND (? = '' OR order_code LIKE ?)";

@@ -17,16 +17,26 @@ public class OrderService {
     private final TransactionRunner transactionRunner;
     private final InventoryStore inventory;
     private final OrderSearchStore orderSearchStore;
+    private final OrderSearchMode searchMode;
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore) {
+        this(orderRepository, productRepository, userRepository, transactionRunner, inventory,
+                orderSearchStore, OrderSearchMode.N_PLUS_ONE);
+    }
+
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        OrderSearchMode searchMode) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.transactionRunner = transactionRunner;
         this.inventory = inventory;
         this.orderSearchStore = orderSearchStore;
+        this.searchMode = Objects.requireNonNull(searchMode, "searchMode");
     }
 
     public Order create(String customerEmail, String recipientName, String recipientPhone,
@@ -92,7 +102,7 @@ public class OrderService {
 
     private String newOrderCode() {
         return "ORD-" + UUID.randomUUID().toString().replace("-", "")
-                            .substring(0, 12).toUpperCase(Locale.ROOT);
+                .substring(0, 12).toUpperCase(Locale.ROOT);
     }
 
     private OrderPage search(Long userId, OrderStatus status, String code, int page, int size) {
@@ -101,9 +111,14 @@ public class OrderService {
         String normalizedCode = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
         if (normalizedCode.length() > 32) throw new IllegalArgumentException("Mã đơn hàng quá dài");
         OrderSearchStore.Result result = orderSearchStore.search(userId, status, normalizedCode, page, size);
-        List<Order> items = result.orderIds().stream().map(id -> orderRepository.findById(id).orElseThrow()).toList();
+        List<Order> items = loadPage(result.orderIds());
         int totalPages = (int) ((result.totalElements() + size - 1) / size);
         return new OrderPage(items, page, size, result.totalElements(), totalPages);
+    }
+
+    private List<Order> loadPage(List<Long> orderIds) {
+        if (searchMode == OrderSearchMode.BATCH) return orderRepository.findAllByIdsWithItems(orderIds);
+        return orderIds.stream().map(id -> orderRepository.findById(id).orElseThrow()).toList();
     }
 
     public Order getMineById(String customerEmail, Long id) {
