@@ -29,13 +29,13 @@ spring:
 
   data:
     redis:
-      # Use Redis only for caching; do not use Redis repositories.
+      # Use Redis only as a cache; do not use Redis repositories.
       repositories:
         enabled: false
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
-      # Short timeout: if Redis is slow or down, fall back to the database instead of hanging the request.
+      # Short timeout: if Redis is slow or unavailable, fall back to the database instead of hanging the request.
       timeout: ${REDIS_TIMEOUT:500ms}
       connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
 
@@ -44,16 +44,21 @@ server:
 
 app:
   jwt:
-    # For local H2 use only. The mysql profile requires JWT_SECRET to be set.
+    # For local H2 only. The mysql profile must set JWT_SECRET.
     secret: ${JWT_SECRET:c2luZ2xlLXN0b3JlLXNlcnZpY2UtbG9jYWwtb25seS1zZWNyZXQtMjAyNi1jaGFuZ2UtbWU=}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   seed:
     enabled: true
   security:
     login:
-      # Temporarily lock an email after N failed login attempts within the lock-duration period.
+      # Temporarily lock an email after N failed login attempts within lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}
+  search:
+    products:
+      mode: ${PRODUCT_SEARCH_MODE:like}
+      count-cache-ttl: ${PRODUCT_SEARCH_COUNT_CACHE_TTL:PT0S}
+      fulltext-min-token-size: ${PRODUCT_SEARCH_FT_MIN_TOKEN_SIZE:3}
   cache:
     products:
       # Disabled by default (local/test H2 does not need Redis). compose.yaml enables it.
@@ -64,8 +69,6 @@ app:
   cors:
     # Comma-separated list of origins; empty = same-origin only.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
-  order:
-    search-mode: ${ORDER_SEARCH_MODE:n_plus_one}
 
 springdoc:
   swagger-ui:

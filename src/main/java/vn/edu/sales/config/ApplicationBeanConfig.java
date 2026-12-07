@@ -10,7 +10,6 @@ import vn.edu.sales.application.services.AuthService;
 import vn.edu.sales.application.services.CurrentUserService;
 import vn.edu.sales.application.services.CartService;
 import vn.edu.sales.application.services.LoginAttemptLimiter;
-import vn.edu.sales.application.services.OrderSearchMode;
 import vn.edu.sales.application.services.OrderService;
 import vn.edu.sales.application.services.PasswordChangeService;
 
@@ -33,17 +32,16 @@ public class ApplicationBeanConfig {
     @Bean
     ProductService productService(ProductRepository products, InventoryStore inventory,
                                   TransactionRunner transactions, UserRepository users,
-                                  ProductCatalogCache productCache) {
-        return new ProductService(products, inventory, transactions, users, productCache);
+                                  ProductCatalogCache productCache, ProductSearchStrategy searchStrategy) {
+        return new ProductService(products, inventory, transactions, users, productCache, searchStrategy);
     }
 
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
-                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
-                              @Value("${app.order.search-mode:n_plus_one}") String orderSearchMode) {
+                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore, OrderSearchMode.parse(orderSearchMode));
+                transactionRunner, inventoryStore, orderSearchStore);
     }
 
     @Bean

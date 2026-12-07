@@ -1,4 +1,4 @@
-package vn.edu.sales.api.product;
+package vn.edu.sales.api.system.product;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -36,17 +36,25 @@ public class ProductController {
         this.productService = productService;
     }
 
+    /**
+     * {@code afterId} (tùy chọn): phân trang keyset. Truyền id của sản phẩm cuối trang trước để lấy
+     * trang kế tiếp; khi có tham số này, {@code page} bị bỏ qua. Bỏ trống thì phân trang theo {@code page}.
+     */
     @GetMapping
     public PagedProducts getAll(@RequestParam(defaultValue = "0") int page,
-                                @RequestParam(defaultValue = "20") int size) {
-        return search("", page, size);
+                                @RequestParam(defaultValue = "20") int size,
+                                @RequestParam(required = false) Long afterId) {
+        return search("", page, size, afterId);
     }
 
     @GetMapping("/search")
     public PagedProducts search(@RequestParam(defaultValue = "") String q,
                                 @RequestParam(defaultValue = "0") int page,
-                                @RequestParam(defaultValue = "20") int size) {
-        ProductPage result = productService.search(q, page, size);
+                                @RequestParam(defaultValue = "20") int size,
+                                @RequestParam(required = false) Long afterId) {
+        ProductPage result = afterId == null
+                ? productService.search(q, page, size)
+                : productService.searchAfter(q, afterId, size);
         return new PagedProducts(result.items().stream().map(ProductResponse::from).toList(),
                 result.page(), result.size(), result.totalElements(), result.totalPages());
     }

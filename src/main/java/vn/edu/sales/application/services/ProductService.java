@@ -1,8 +1,9 @@
-package vn.edu.sales.application.service;
+package vn.edu.sales.application.services;
 
 import vn.edu.sales.application.port.out.ProductCatalogCache;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.InventoryStore;
+import vn.edu.sales.application.port.out.ProductSearchStrategy;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.port.out.ProductPage;
@@ -23,6 +24,7 @@ public class ProductService {
     private final TransactionRunner transactions;
     private final UserRepository users;
     private final ProductCatalogCache cache;
+    private final ProductSearchStrategy searchStrategy;
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users) {
@@ -31,11 +33,19 @@ public class ProductService {
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users, ProductCatalogCache cache) {
+        this(productRepository, inventory, transactions, users, cache, null);
+    }
+
+    /** {@code searchStrategy == null}: tìm kiếm như Pha 1, qua {@code ProductRepository.searchActive}. */
+    public ProductService(ProductRepository productRepository, InventoryStore inventory,
+                          TransactionRunner transactions, UserRepository users, ProductCatalogCache cache,
+                          ProductSearchStrategy searchStrategy) {
         this.productRepository = productRepository;
         this.inventory = inventory;
         this.transactions = transactions;
         this.users = users;
         this.cache = cache == null ? ProductCatalogCache.NONE : cache;
+        this.searchStrategy = searchStrategy == null ? new RepositorySearch(productRepository) : searchStrategy;
     }
 
     public List<Product> getAllActive() {
@@ -45,15 +55,30 @@ public class ProductService {
     public ProductPage search(String query, int page, int size) {
         if (page < 0 || size < 1 || size > 100)
             throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");
-        String normalized = query == null ? "" : query.trim();
-        if (normalized.length() > 100) throw new IllegalArgumentException("Từ khóa quá dài");
+        String normalized = normalizeQuery(query);
         // Lấy generation TRƯỚC khi đọc DB: nếu sản phẩm đổi giữa chừng, trang này rơi vào thế hệ cũ.
         long generation = cache.listGeneration();
         return cache.getPage(generation, normalized, page, size).orElseGet(() -> {
-            ProductPage result = productRepository.searchActive(normalized, page, size);
+            ProductPage result = searchStrategy.search(normalized, page, size);
             cache.putPage(generation, normalized, page, size, result);
             return result;
         });
+    }
+
+    /**
+     * Phân trang keyset (Task 3.3): trang kế tiếp sau sản phẩm có id {@code afterId}. Không đi qua cache
+     * danh sách vì khóa cache hiện tại chỉ biết số trang; truy cập trang sâu vốn ít lặp lại.
+     */
+    public ProductPage searchAfter(String query, long afterId, int size) {
+        if (afterId < 1 || size < 1 || size > 100)
+            throw new IllegalArgumentException("afterId phải >= 1 và size trong khoảng 1-100");
+        return searchStrategy.searchAfter(normalizeQuery(query), afterId, size);
+    }
+
+    private String normalizeQuery(String query) {
+        String normalized = query == null ? "" : query.trim();
+        if (normalized.length() > 100) throw new IllegalArgumentException("Từ khóa quá dài");
+        return normalized;
     }
 
     public Product getById(Long id) {
@@ -139,5 +164,24 @@ public class ProductService {
 
     private String newReference(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    /** Tìm kiếm mặc định khi không cấu hình chiến lược: đúng đường Pha 1; chưa hỗ trợ keyset. */
+    private static final class RepositorySearch implements ProductSearchStrategy {
+        private final ProductRepository repository;
+
+        RepositorySearch(ProductRepository repository) {
+            this.repository = repository;
+        }
+
+        @Override
+        public ProductPage search(String query, int page, int size) {
+            return repository.searchActive(query, page, size);
+        }
+
+        @Override
+        public ProductPage searchAfter(String query, long afterId, int size) {
+            throw new UnsupportedOperationException("Phân trang keyset cần ProductSearchStrategy được cấu hình");
+        }
     }
 }
