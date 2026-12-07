@@ -73,7 +73,7 @@ jobs:
           envs: IMAGE_TAG,GHCR_OWNER,GHCR_TOKEN
           script: |
             set -euo pipefail
-            cd /opt/store_ktpm_v2
+            cd "$HOME/store_ktpm_v2"
 
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_OWNER" --password-stdin
 
