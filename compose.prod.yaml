@@ -1,0 +1,10 @@
+services:
+  mysql:
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/xuantung159/store_ktpm_v2:latest}
+    restart: unless-stopped
