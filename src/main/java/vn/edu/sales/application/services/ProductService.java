@@ -36,7 +36,6 @@ public class ProductService {
         this(productRepository, inventory, transactions, users, cache, null);
     }
 
-    /** {@code searchStrategy == null}: tìm kiếm như Pha 1, qua {@code ProductRepository.searchActive}. */
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users, ProductCatalogCache cache,
                           ProductSearchStrategy searchStrategy) {
@@ -56,7 +55,6 @@ public class ProductService {
         if (page < 0 || size < 1 || size > 100)
             throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");
         String normalized = normalizeQuery(query);
-        // Lấy generation TRƯỚC khi đọc DB: nếu sản phẩm đổi giữa chừng, trang này rơi vào thế hệ cũ.
         long generation = cache.listGeneration();
         return cache.getPage(generation, normalized, page, size).orElseGet(() -> {
             ProductPage result = searchStrategy.search(normalized, page, size);
@@ -66,8 +64,8 @@ public class ProductService {
     }
 
     /**
-     * Phân trang keyset (Task 3.3): trang kế tiếp sau sản phẩm có id {@code afterId}. Không đi qua cache
-     * danh sách vì khóa cache hiện tại chỉ biết số trang; truy cập trang sâu vốn ít lặp lại.
+     * Keyset pagination (Task 3.3): the next page after the product with id {@code afterId}. It does not use
+     * the list cache because the current cache key only knows the page number; deep-page access is rarely repeated.
      */
     public ProductPage searchAfter(String query, long afterId, int size) {
         if (afterId < 1 || size < 1 || size > 100)
@@ -166,7 +164,6 @@ public class ProductService {
         return prefix + "-" + UUID.randomUUID().toString().toUpperCase(java.util.Locale.ROOT);
     }
 
-    /** Tìm kiếm mặc định khi không cấu hình chiến lược: đúng đường Pha 1; chưa hỗ trợ keyset. */
     private static final class RepositorySearch implements ProductSearchStrategy {
         private final ProductRepository repository;
 

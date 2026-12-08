@@ -301,6 +301,9 @@
           },
           {
             "$ref": "#/components/parameters/Size"
+          },
+          {
+            "$ref": "#/components/parameters/AfterId"
           }
         ]
       },
@@ -405,6 +408,9 @@
           },
           {
             "$ref": "#/components/parameters/Size"
+          },
+          {
+            "$ref": "#/components/parameters/AfterId"
           }
         ]
       }
@@ -1651,6 +1657,17 @@
           "default": ""
         },
         "description": "Tìm chứa chuỗi theo tên hoặc SKU, không phân biệt hoa thường, trim khoảng trắng."
+      },
+      "AfterId": {
+        "name": "afterId",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Phân trang keyset: chỉ lấy sản phẩm có id nhỏ hơn giá trị này (thứ tự id giảm dần). Truyền id của phần tử cuối trang trước; khi có tham số này, page bị bỏ qua."
       }
     },
     "schemas": {

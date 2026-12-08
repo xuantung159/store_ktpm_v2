@@ -10,13 +10,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Chế độ {@code fulltext}: {@code MATCH(name, description) AGAINST (? IN BOOLEAN MODE)} trên chỉ mục
- * FULLTEXT của migration V6. Chỉ chạy được trên MySQL (H2 không có MATCH ... AGAINST).
- *
- * <p>Khác {@code like}: khớp theo từ (tiền tố), tìm trong tên và mô tả nhưng không còn tìm theo SKU.
- * Từ khóa FULLTEXT không xử lý được (từ quá ngắn, stopword, xem {@link FullTextQuery}) thì quay về
- * chiến lược {@code like} cho riêng request đó. Từ khóa rỗng liệt kê tất cả sản phẩm ACTIVE theo
- * (status, id), không cần MATCH.
+ * The {@code fulltext} mode uses {@code MATCH(name, description) AGAINST (? IN BOOLEAN MODE)} on the
+ * FULLTEXT index created by migration V6. It only runs on MySQL (H2 does not support MATCH ... AGAINST).
  */
 public class FullTextProductSearchStrategy implements ProductSearchStrategy {
     private static final String LIST_ALL = "p.status = 'ACTIVE'";
