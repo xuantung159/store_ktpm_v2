@@ -1354,6 +1354,28 @@
         ]
       }
     },
+    "/api/orders/{id}/mock-pay": {
+      "post": {
+        "tags": ["Orders"],
+        "operationId": "mockPayMyOrder",
+        "summary": "Thanh toán giả lập đơn PENDING_PAYMENT",
+        "description": "Quyền: CUSTOMER. Chỉ khi RESERVATION_ENABLED=true và đơn đang PENDING_PAYMENT còn giữ chỗ hiệu lực: chuyển đơn sang CONFIRMED. Giữ chỗ đã hết hạn, đơn đã hủy/hết hạn/đã thanh toán hoặc tính năng tắt trả 409.",
+        "security": [{ "bearerAuth": [] }],
+        "x-roles": ["CUSTOMER"],
+        "responses": {
+          "200": { "description": "Thành công.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "500": { "$ref": "#/components/responses/DatabaseError" }
+        },
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }
+        ]
+      }
+    }
     "/api/admin/orders": {
       "get": {
         "tags": [
@@ -1671,11 +1693,13 @@
       "OrderStatus": {
         "type": "string",
         "enum": [
-          "PENDING",
-          "CONFIRMED",
-          "SHIPPING",
-          "COMPLETED",
-          "CANCELLED"
+          "PENDING", 
+          "PENDING_PAYMENT", 
+          "CONFIRMED", 
+          "SHIPPING", 
+          "COMPLETED", 
+          "CANCELLED", 
+          "EXPIRED"
         ]
       },
       "RegisterRequest": {

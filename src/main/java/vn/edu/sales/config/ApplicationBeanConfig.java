@@ -12,6 +12,7 @@ import vn.edu.sales.application.services.CartService;
 import vn.edu.sales.application.services.LoginAttemptLimiter;
 import vn.edu.sales.application.services.OrderService;
 import vn.edu.sales.application.services.PasswordChangeService;
+import vn.edu.sales.application.services.ReservationService;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -40,9 +41,22 @@ public class ApplicationBeanConfig {
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
                               InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
-                              InventoryDeductionStrategy inventoryStrategy) {
+                              InventoryDeductionStrategy inventoryStrategy, ReservationStore reservationStore,
+                              @Value("${app.reservation.enabled:false}") boolean reservationEnabled,
+                              @Value("${app.reservation.ttl:PT15M}") Duration reservationTtl) {
         return new OrderService(orderRepository, productRepository, userRepository, transactionRunner,
-                inventoryStore, orderSearchStore, inventoryStrategy);
+                inventoryStore, orderSearchStore, inventoryStrategy,
+                reservationEnabled ? reservationStore : null, reservationTtl, Clock.systemUTC());
+    }
+
+    @Bean
+    ReservationService reservationService(@Value("${app.reservation.enabled:false}") boolean reservationEnabled,
+                                          @Value("${app.reservation.batch-size:100}") int batchSize,
+                                          ReservationStore reservationStore, OrderRepository orderRepository,
+                                          UserRepository userRepository, OrderService orderService,
+                                          TransactionRunner transactionRunner) {
+        return new ReservationService(reservationEnabled, batchSize, reservationStore, orderRepository,
+                userRepository, orderService, transactionRunner, Clock.systemUTC());
     }
 
     @Bean

@@ -54,6 +54,12 @@ app:
       # Khóa tạm một email sau N lần đăng nhập sai trong khoảng lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}
+  reservation:
+    # Giữ chỗ tồn kho có hết hạn + mock payment (false = hành vi Pha 1)
+    enabled: ${RESERVATION_ENABLED:false}
+    ttl: ${RESERVATION_TTL:PT15M}
+    batch-size: ${RESERVATION_BATCH_SIZE:100}
+    job-interval-ms: ${RESERVATION_JOB_INTERVAL_MS:5000}
   inventory:
       # pessimistic (mặc định) | optimistic | atomic
       strategy: ${INVENTORY_STRATEGY:pessimistic}
