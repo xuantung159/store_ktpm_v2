@@ -10,6 +10,7 @@ import vn.edu.sales.application.services.AuthService;
 import vn.edu.sales.application.services.CurrentUserService;
 import vn.edu.sales.application.services.CartService;
 import vn.edu.sales.application.services.LoginAttemptLimiter;
+import vn.edu.sales.application.services.OrderSearchMode;
 import vn.edu.sales.application.services.OrderService;
 import vn.edu.sales.application.services.PasswordChangeService;
 
@@ -39,9 +40,10 @@ public class ApplicationBeanConfig {
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
-                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore) {
+                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
+                              @Value("${app.order.search-mode:n_plus_one}") String orderSearchMode) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore);
+                transactionRunner, inventoryStore, orderSearchStore, OrderSearchMode.parse(orderSearchMode));
     }
 
     @Bean
