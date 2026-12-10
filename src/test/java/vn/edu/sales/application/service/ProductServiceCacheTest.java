@@ -6,6 +6,7 @@ import vn.edu.sales.application.port.out.ProductCatalogCache;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.TransactionRunner;
+import vn.edu.sales.application.services.ProductService;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.Product;
 import vn.edu.sales.domain.model.ProductStatus;

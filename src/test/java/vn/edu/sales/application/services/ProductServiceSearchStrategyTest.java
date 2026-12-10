@@ -1,6 +1,7 @@
 package vn.edu.sales.application.services;
 
 import org.junit.jupiter.api.Test;
+import vn.edu.sales.application.services.ProductService;
 import vn.edu.sales.application.port.out.ProductCatalogCache;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.port.out.ProductRepository;
