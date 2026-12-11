@@ -17,16 +17,26 @@ public class OrderService {
     private final TransactionRunner transactionRunner;
     private final InventoryStore inventory;
     private final OrderSearchStore orderSearchStore;
+    private final StoreMetricsRecorder metrics;
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore) {
+        this(orderRepository, productRepository, userRepository, transactionRunner,
+                inventory, orderSearchStore, StoreMetricsRecorder.NOOP);
+    }
+
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        StoreMetricsRecorder metrics) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.transactionRunner = transactionRunner;
         this.inventory = inventory;
         this.orderSearchStore = orderSearchStore;
+        this.metrics = metrics == null ? StoreMetricsRecorder.NOOP : metrics;
     }
 
     public Order create(String customerEmail, String recipientName, String recipientPhone,
@@ -37,7 +47,7 @@ public class OrderService {
         Set<Long> uniqueIds = lines.stream().map(CreateLine::productId).collect(Collectors.toSet());
         if (uniqueIds.size() != lines.size()) throw new IllegalArgumentException("Không được lặp sản phẩm trong đơn hàng");
 
-        return transactionRunner.execute(() -> {
+        Order created = transactionRunner.execute(() -> {
             User user = activeUser(customerEmail);
             List<Long> ids = uniqueIds.stream().sorted().toList();
             Map<Long, Product> products = productRepository.findAllByIdsForUpdate(ids).stream()
@@ -73,6 +83,8 @@ public class OrderService {
             }
             return saved;
         });
+        metrics.recordOrderCreated(created.totalAmount());
+        return created;
     }
 
     public OrderPage searchMine(String email, OrderStatus status, String code, int page, int size) {
@@ -118,15 +130,21 @@ public class OrderService {
     }
 
     public Order cancelMine(String customerEmail, Long id) {
-        return transactionRunner.execute(() -> {
+        OrderStatus[] previousStatus = new OrderStatus[1];
+        Order updated = transactionRunner.execute(() -> {
             User user = activeUser(customerEmail);
             Order order = orderRepository.findByIdForUpdate(id)
                     .filter(found -> found.userId().equals(user.id()))
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
             if (order.status() != OrderStatus.PENDING)
                 throw new BusinessConflictException("Khách hàng chỉ được hủy đơn đang PENDING");
+            previousStatus[0] = order.status();
             return changeStatusLocked(order, OrderStatus.CANCELLED, user.id());
         });
+        if (previousStatus[0] != null && previousStatus[0] != updated.status()) {
+            metrics.recordOrderStatusChanged(previousStatus[0], updated.status());
+        }
+        return updated;
     }
 
     public OrderPage searchAll(OrderStatus status, String code, int page, int size) {
@@ -134,14 +152,20 @@ public class OrderService {
     }
 
     public Order changeStatus(String actorEmail, Long id, OrderStatus nextStatus) {
-        return transactionRunner.execute(() -> {
+        OrderStatus[] previousStatus = new OrderStatus[1];
+        Order updated = transactionRunner.execute(() -> {
             User actor = userRepository.findByEmail(actorEmail.toLowerCase(Locale.ROOT))
                     .filter(user -> user.role() == Role.ADMIN && user.status() == UserStatus.ACTIVE)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ADMIN đang hoạt động"));
             Order order = orderRepository.findByIdForUpdate(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
+            previousStatus[0] = order.status();
             return changeStatusLocked(order, nextStatus, actor.id());
         });
+        if (previousStatus[0] != null && previousStatus[0] != updated.status()) {
+            metrics.recordOrderStatusChanged(previousStatus[0], updated.status());
+        }
+        return updated;
     }
 
     private Order changeStatusLocked(Order order, OrderStatus nextStatus, Long actorUserId) {

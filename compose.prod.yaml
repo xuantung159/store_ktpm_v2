@@ -8,3 +8,12 @@ services:
   api:
     image: ${API_IMAGE:-ghcr.io/xuantung159/store_ktpm_v2:latest}
     restart: unless-stopped
+
+  redis-exporter:
+    restart: unless-stopped
+
+  prometheus:
+    restart: unless-stopped
+
+  grafana:
+    restart: unless-stopped

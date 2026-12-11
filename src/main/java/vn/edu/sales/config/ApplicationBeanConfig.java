@@ -39,9 +39,10 @@ public class ApplicationBeanConfig {
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
-                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore) {
+                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
+                              StoreMetricsRecorder metrics) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore);
+                transactionRunner, inventoryStore, orderSearchStore, metrics);
     }
 
     @Bean
@@ -53,8 +54,8 @@ public class ApplicationBeanConfig {
 
     @Bean
     AuthService authService(UserRepository users, PasswordHasher passwords, TokenProvider tokens,
-                            LoginAttemptLimiter loginAttempts) {
-        return new AuthService(users, passwords, tokens, loginAttempts);
+                            LoginAttemptLimiter loginAttempts, StoreMetricsRecorder metrics) {
+        return new AuthService(users, passwords, tokens, loginAttempts, metrics);
     }
 
     @Bean

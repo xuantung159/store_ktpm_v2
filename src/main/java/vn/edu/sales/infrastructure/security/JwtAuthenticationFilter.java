@@ -54,7 +54,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
         String authorization = request.getHeader("Authorization");
 
-        if (authorization != null && authorization.startsWith("Bearer ")) {
+        if (SecurityContextHolder.getContext().getAuthentication() == null
+                && authorization != null && authorization.startsWith("Bearer ")) {
             try {
                 Optional<User> user = authenticate(authorization.substring(7));
                 if (user.isPresent()) {

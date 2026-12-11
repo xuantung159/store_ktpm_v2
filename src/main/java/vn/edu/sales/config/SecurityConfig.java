@@ -19,6 +19,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import vn.edu.sales.api.system.common.ApiError;
 import vn.edu.sales.infrastructure.security.JwtAuthenticationFilter;
+import vn.edu.sales.infrastructure.security.PrometheusScrapeTokenFilter;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -59,10 +60,18 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter,
                                             ObjectMapper objectMapper,
+                                            MonitoringProperties monitoringProperties,
                                             @Value("${spring.h2.console.enabled:false}") boolean h2ConsoleEnabled)
             throws Exception {
+        String scrapeToken = monitoringProperties.getPrometheus().getScrapeToken();
+        boolean hasScrapeToken = scrapeToken != null && !scrapeToken.isBlank();
+        boolean prometheusPublic = !hasScrapeToken && monitoringProperties.getPrometheus().isPublicEnabled();
+
         List<String> publicPaths = new ArrayList<>(List.of("/api/auth/**", "/swagger-ui/**", "/swagger-ui.html",
                 "/v3/api-docs/**", "/error", "/api/health", "/actuator/health"));
+        if (prometheusPublic) {
+            publicPaths.add("/actuator/prometheus");
+        }
         // H2 console chỉ mở khi đang bật (profile H2 local); profile mysql tắt nên đường dẫn này bị chặn.
         if (h2ConsoleEnabled) publicPaths.add("/h2-console/**");
         return http
@@ -85,14 +94,19 @@ public class SecurityConfig {
                                     HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN",
                                     "Không đủ quyền truy cập", request.getRequestURI()));
                         }))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(publicPaths.toArray(String[]::new)).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
-                        .requestMatchers("/api/cart/**", "/api/cart").hasRole("CUSTOMER")
-                        .requestMatchers("/api/orders/**").hasRole("CUSTOMER")
-                        .requestMatchers("/api/products/**", "/api/admin/**", "/actuator/**").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers(publicPaths.toArray(String[]::new)).permitAll();
+                    if (!prometheusPublic) {
+                        auth.requestMatchers("/actuator/prometheus").hasAnyRole("PROMETHEUS", "ADMIN");
+                    }
+                    auth.requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
+                            .requestMatchers("/api/cart/**", "/api/cart").hasRole("CUSTOMER")
+                            .requestMatchers("/api/orders/**").hasRole("CUSTOMER")
+                            .requestMatchers("/api/products/**", "/api/admin/**", "/actuator/**").hasRole("ADMIN")
+                            .anyRequest().authenticated();
+                })
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new PrometheusScrapeTokenFilter(scrapeToken), JwtAuthenticationFilter.class)
                 .build();
     }
 }
