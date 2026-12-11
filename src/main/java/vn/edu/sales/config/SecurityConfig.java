@@ -62,7 +62,7 @@ public class SecurityConfig {
                                             @Value("${spring.h2.console.enabled:false}") boolean h2ConsoleEnabled)
             throws Exception {
         List<String> publicPaths = new ArrayList<>(List.of("/api/auth/**", "/swagger-ui/**", "/swagger-ui.html",
-                "/v3/api-docs/**", "/error", "/api/health"));
+                "/v3/api-docs/**", "/error", "/api/health", "/actuator/health"));
         // H2 console chỉ mở khi đang bật (profile H2 local); profile mysql tắt nên đường dẫn này bị chặn.
         if (h2ConsoleEnabled) publicPaths.add("/h2-console/**");
         return http
@@ -90,7 +90,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
                         .requestMatchers("/api/cart/**", "/api/cart").hasRole("CUSTOMER")
                         .requestMatchers("/api/orders/**").hasRole("CUSTOMER")
-                        .requestMatchers("/api/products/**", "/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/products/**", "/api/admin/**", "/actuator/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
