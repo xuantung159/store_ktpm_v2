@@ -43,6 +43,20 @@ server:
   port: ${SERVER_PORT:18080}
 
 app:
+  rate-limit:
+    backend: ${RATE_LIMIT_BACKEND:memory}
+    enabled: ${RATE_LIMIT_ENABLED:}
+    key-prefix: ${RATE_LIMIT_KEY_PREFIX:store}
+    trust-forwarded-for: ${RATE_LIMIT_TRUST_FORWARDED_FOR:false}
+    redis-retry-after: ${RATE_LIMIT_REDIS_RETRY_AFTER:PT5S}
+    api:
+      capacity: ${RATE_LIMIT_API_CAPACITY:100}
+      refill-tokens: ${RATE_LIMIT_API_REFILL_TOKENS:50}
+      refill-period: ${RATE_LIMIT_API_REFILL_PERIOD:PT1S}
+    login:
+      capacity: ${RATE_LIMIT_LOGIN_CAPACITY:5}
+      refill-tokens: ${RATE_LIMIT_LOGIN_REFILL_TOKENS:5}
+      refill-period: ${RATE_LIMIT_LOGIN_REFILL_PERIOD:PT15M}
   jwt:
     # For local H2 only. The mysql profile requires JWT_SECRET to be set.
     secret: ${JWT_SECRET:c2luZ2xlLXN0b3JlLXNlcnZpY2UtbG9jYWwtb25seS1zZWNyZXQtMjAyNi1jaGFuZ2UtbWU=}
