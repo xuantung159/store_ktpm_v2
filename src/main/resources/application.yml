@@ -64,6 +64,41 @@ app:
   cors:
     # Danh sách origin cách nhau bởi dấu phẩy; để trống = chỉ same-origin.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  resilience:
+    circuit-breaker:
+      # Ngắt mạch cho Redis product cache: Redis chậm hoặc chết thì bỏ qua Redis và rơi thẳng về DB.
+      product-cache:
+        enabled: ${PRODUCT_CACHE_CB_ENABLED:true}
+        sliding-window-size: ${PRODUCT_CACHE_CB_WINDOW_SIZE:10}
+        minimum-number-of-calls: ${PRODUCT_CACHE_CB_MIN_CALLS:5}
+        failure-rate-threshold: ${PRODUCT_CACHE_CB_FAILURE_RATE:50}
+        slow-call-rate-threshold: ${PRODUCT_CACHE_CB_SLOW_CALL_RATE:50}
+        slow-call-duration-threshold: ${PRODUCT_CACHE_CB_SLOW_CALL_THRESHOLD:200ms}
+        wait-duration-in-open-state: ${PRODUCT_CACHE_CB_WAIT_OPEN:15s}
+        permitted-number-of-calls-in-half-open-state: ${PRODUCT_CACHE_CB_HALF_OPEN_CALLS:3}
+      # Ngắt mạch cho Database: khi DB gián đoạn thì fail-fast 503 + Retry-After thay vì nghẽn thread pool.
+      database:
+        enabled: ${DB_CB_ENABLED:true}
+        sliding-window-size: ${DB_CB_WINDOW_SIZE:10}
+        minimum-number-of-calls: ${DB_CB_MIN_CALLS:5}
+        failure-rate-threshold: ${DB_CB_FAILURE_RATE:50}
+        slow-call-rate-threshold: ${DB_CB_SLOW_CALL_RATE:80}
+        slow-call-duration-threshold: ${DB_CB_SLOW_CALL_THRESHOLD:2s}
+        wait-duration-in-open-state: ${DB_CB_WAIT_OPEN:15s}
+        permitted-number-of-calls-in-half-open-state: ${DB_CB_HALF_OPEN_CALLS:3}
+
+management:
+  health:
+    # Redis chỉ là cache-aside có Circuit Breaker fallback về DB, không làm liveness/readiness DOWN.
+    redis:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,circuitbreakers
+  endpoint:
+    health:
+      show-details: when_authorized
 
 springdoc:
   swagger-ui:

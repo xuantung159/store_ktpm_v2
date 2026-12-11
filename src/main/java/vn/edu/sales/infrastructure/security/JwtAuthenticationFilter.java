@@ -1,21 +1,28 @@
 package vn.edu.sales.infrastructure.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import vn.edu.sales.application.port.out.UserRepository;
+import vn.edu.sales.domain.exception.ServiceUnavailableException;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -26,10 +33,17 @@ import java.util.Optional;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository users;
+    private final ObjectMapper objectMapper;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository users) {
+        this(jwtTokenProvider, users, new ObjectMapper());
+    }
+
+    @Autowired
+    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository users, ObjectMapper objectMapper) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.users = users;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -41,17 +55,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String authorization = request.getHeader("Authorization");
 
         if (authorization != null && authorization.startsWith("Bearer ")) {
-            Optional<User> user = authenticate(authorization.substring(7));
-            if (user.isPresent()) {
-                var authentication = new UsernamePasswordAuthenticationToken(
-                        user.get().email(),
-                        null,
-                        // Role lấy từ DB, không tin role ghi trong token.
-                        List.of(new SimpleGrantedAuthority("ROLE_" + user.get().role().name()))
-                );
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            } else {
+            try {
+                Optional<User> user = authenticate(authorization.substring(7));
+                if (user.isPresent()) {
+                    var authentication = new UsernamePasswordAuthenticationToken(
+                            user.get().email(),
+                            null,
+                            // Role lấy từ DB, không tin role ghi trong token.
+                            List.of(new SimpleGrantedAuthority("ROLE_" + user.get().role().name()))
+                    );
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                } else {
+                    SecurityContextHolder.clearContext();
+                }
+            } catch (ServiceUnavailableException unavailable) {
                 SecurityContextHolder.clearContext();
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(unavailable.retryAfterSeconds()));
+                response.setContentType("application/json;charset=UTF-8");
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("timestamp", Instant.now().toString());
+                body.put("status", HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                body.put("code", "SERVICE_UNAVAILABLE");
+                body.put("message", unavailable.getMessage());
+                body.put("path", request.getRequestURI());
+                objectMapper.writeValue(response.getWriter(), body);
+                return;
             }
         }
 

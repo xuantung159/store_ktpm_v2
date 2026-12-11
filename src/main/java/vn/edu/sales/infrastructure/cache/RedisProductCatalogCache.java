@@ -1,6 +1,8 @@
 package vn.edu.sales.infrastructure.cache;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -18,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 public class RedisProductCatalogCache implements ProductCatalogCache {
     private static final Logger log = LoggerFactory.getLogger(RedisProductCatalogCache.class);
@@ -27,14 +30,21 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
     private final String prefix;
     private final Duration detailTtl;
     private final Duration listTtl;
+    private final CircuitBreaker circuitBreaker;
 
     public RedisProductCatalogCache(StringRedisTemplate redis, ObjectMapper json, String prefix,
                                     Duration detailTtl, Duration listTtl) {
+        this(redis, json, prefix, detailTtl, listTtl, null);
+    }
+
+    public RedisProductCatalogCache(StringRedisTemplate redis, ObjectMapper json, String prefix,
+                                    Duration detailTtl, Duration listTtl, CircuitBreaker circuitBreaker) {
         this.redis = Objects.requireNonNull(redis);
         this.json = Objects.requireNonNull(json);
         this.prefix = prefix == null || prefix.isBlank() ? "store" : prefix.trim();
         this.detailTtl = requirePositive(detailTtl, "detailTtl");
         this.listTtl = requirePositive(listTtl, "listTtl");
+        this.circuitBreaker = circuitBreaker;
     }
 
     @Override
@@ -50,13 +60,10 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
 
     @Override
     public long listGeneration() {
-        try {
+        return executeRedis("đọc generation", () -> {
             String value = redis.opsForValue().get(generationKey());
-            return value == null ? 0 : Long.parseLong(value);
-        } catch (RuntimeException e) {
-            warn("đọc generation", e);
-            return -1;
-        }
+            return value == null ? 0L : Long.parseLong(value);
+        }, -1L);
     }
 
     @Override
@@ -88,29 +95,47 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
     }
 
     private void evictNow(List<Long> ids) {
-        try {
+        executeRedis("xóa cache", () -> {
             if (!ids.isEmpty()) redis.delete(ids.stream().map(this::productKey).toList());
             redis.opsForValue().increment(generationKey());
-        } catch (RuntimeException e) {
-            warn("xóa cache", e);
-        }
+            return null;
+        }, null);
     }
 
     private <T> Optional<T> read(String key, Class<T> type) {
+        String value = executeRedis("đọc " + key, () -> redis.opsForValue().get(key), null);
+        if (value == null) return Optional.empty();
         try {
-            String value = redis.opsForValue().get(key);
-            return value == null ? Optional.empty() : Optional.of(json.readValue(value, type));
+            return Optional.of(json.readValue(value, type));
         } catch (Exception e) {
-            warn("đọc " + key, e);
+            warn("giải mã " + key, e);
             return Optional.empty();
         }
     }
 
     private void write(String key, Object value, Duration ttl) {
+        final String payload;
         try {
-            redis.opsForValue().set(key, json.writeValueAsString(value), ttl);
+            payload = json.writeValueAsString(value);
         } catch (Exception e) {
-            warn("ghi " + key, e);
+            warn("tuần tự hóa " + key, e);
+            return;
+        }
+        executeRedis("ghi " + key, () -> {
+            redis.opsForValue().set(key, payload, ttl);
+            return null;
+        }, null);
+    }
+
+    private <T> T executeRedis(String action, Supplier<T> operation, T fallback) {
+        try {
+            return circuitBreaker == null ? operation.get() : circuitBreaker.executeSupplier(operation);
+        } catch (CallNotPermittedException open) {
+            log.debug("Redis product cache: circuit breaker đang OPEN – bỏ qua {} và dùng database", action);
+            return fallback;
+        } catch (RuntimeException e) {
+            warn(action, e);
+            return fallback;
         }
     }
 
