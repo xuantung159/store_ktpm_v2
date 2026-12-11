@@ -86,6 +86,13 @@ app:
         slow-call-duration-threshold: ${DB_CB_SLOW_CALL_THRESHOLD:2s}
         wait-duration-in-open-state: ${DB_CB_WAIT_OPEN:15s}
         permitted-number-of-calls-in-half-open-state: ${DB_CB_HALF_OPEN_CALLS:3}
+  monitoring:
+    environment: ${MONITORING_ENVIRONMENT:local}
+    prometheus:
+      # Khi PROMETHEUS_SCRAPE_TOKEN để trống và public-enabled=true, Prometheus scrape nội bộ không cần token.
+      # Khi đặt PROMETHEUS_SCRAPE_TOKEN, bắt buộc gửi Authorization: Bearer <token> (hoặc JWT ADMIN).
+      public-enabled: ${PROMETHEUS_PUBLIC_ENABLED:true}
+      scrape-token: ${PROMETHEUS_SCRAPE_TOKEN:}
 
 management:
   health:
@@ -95,10 +102,20 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,circuitbreakers
+        include: health,info,metrics,prometheus,circuitbreakers
   endpoint:
     health:
       show-details: when_authorized
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 5ms,10ms,25ms,50ms,100ms,250ms,500ms,1s,2s,5s
 
 springdoc:
   swagger-ui:

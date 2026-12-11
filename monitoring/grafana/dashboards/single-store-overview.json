@@ -1,0 +1,420 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Tổng quan giám sát hệ thống Single Store Service: HTTP RED, Resilience4j Circuit Breaker, Redis Cache, Business Metrics, HikariCP và JVM.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "title": "1. Tổng quan trạng thái & SLA (System Overview)",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "options": { "0": { "color": "red", "index": 0, "text": "DOWN" }, "1": { "color": "green", "index": 1, "text": "UP" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "id": 1,
+      "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [
+        { "expr": "max(up{job=\"single-store-api\"})", "refId": "A" }
+      ],
+      "title": "API Status",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "blue", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "id": 2,
+      "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [
+        { "expr": "sum(rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\"}[1m])) or vector(0)", "refId": "A" }
+      ],
+      "title": "API Throughput (RPS)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "id": 3,
+      "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [
+        { "expr": "(100 * (sum(rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\",status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\"}[5m])), 1e-9)) or vector(0)", "refId": "A" }
+      ],
+      "title": "HTTP 5xx Error Rate",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "unit": "ms",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 200 },
+              { "color": "red", "value": 500 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+      "id": 4,
+      "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [
+        { "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"single-store-service\",uri!~\"/actuator.*\"}[5m])))", "refId": "A" }
+      ],
+      "title": "HTTP p95 Latency",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "CLOSED" }, "1": { "color": "orange", "index": 1, "text": "HALF_OPEN" }, "2": { "color": "red", "index": 2, "text": "OPEN" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 2 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "id": 5,
+      "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [
+        { "expr": "max(resilience4j_circuitbreaker_state{application=\"single-store-service\",name=\"productCache\",state=\"open\"}) * 2 + max(resilience4j_circuitbreaker_state{application=\"single-store-service\",name=\"productCache\",state=\"half_open\"})", "refId": "A" }
+      ],
+      "title": "CB: productCache",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "CLOSED" }, "1": { "color": "orange", "index": 1, "text": "HALF_OPEN" }, "2": { "color": "red", "index": 2, "text": "OPEN" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 2 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "id": 6,
+      "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [
+        { "expr": "max(resilience4j_circuitbreaker_state{application=\"single-store-service\",name=\"database\",state=\"open\"}) * 2 + max(resilience4j_circuitbreaker_state{application=\"single-store-service\",name=\"database\",state=\"half_open\"})", "refId": "A" }
+      ],
+      "title": "CB: database",
+      "type": "stat"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "id": 101,
+      "title": "2. HTTP Traffic, Latency & Errors (RED Method)",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 6 },
+      "id": 7,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum by (method, uri, status) (rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\"}[1m]))", "legendFormat": "{{method}} {{uri}} [{{status}}]", "refId": "A" }
+      ],
+      "title": "Request Rate theo Endpoint & Status",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 6 },
+      "id": 8,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "1000 * histogram_quantile(0.50, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"single-store-service\",uri!~\"/actuator.*\"}[5m])))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"single-store-service\",uri!~\"/actuator.*\"}[5m])))", "legendFormat": "p95", "refId": "B" },
+        { "expr": "1000 * histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"single-store-service\",uri!~\"/actuator.*\"}[5m])))", "legendFormat": "p99", "refId": "C" }
+      ],
+      "title": "HTTP Latency Percentiles (p50 / p95 / p99)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 6 },
+      "id": 9,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum(rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\",status=~\"2..\"}[1m]))", "legendFormat": "2xx Success", "refId": "A" },
+        { "expr": "sum(rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\",status=~\"4..\"}[1m]))", "legendFormat": "4xx Client Error", "refId": "B" },
+        { "expr": "sum(rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\",status=\"503\"}[1m]))", "legendFormat": "503 Fail-fast (CB)", "refId": "C" },
+        { "expr": "sum(rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\",status=~\"5..\",status!=\"503\"}[1m]))", "legendFormat": "5xx Other Server Error", "refId": "D" }
+      ],
+      "title": "Phân bố mã phản hồi HTTP (2xx / 4xx / 503 / 5xx)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 14 },
+      "id": 102,
+      "title": "3. Resilience4j Circuit Breakers & Redis Product Cache",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "max": 2,
+          "min": 0,
+          "mappings": [
+            { "options": { "0": { "color": "green", "text": "CLOSED" }, "1": { "color": "orange", "text": "HALF_OPEN" }, "2": { "color": "red", "text": "OPEN" } }, "type": "value" }
+          ]
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 15 },
+      "id": 10,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "max by (name) (resilience4j_circuitbreaker_state{application=\"single-store-service\",state=\"open\"}) * 2 + max by (name) (resilience4j_circuitbreaker_state{application=\"single-store-service\",state=\"half_open\"})", "legendFormat": "{{name}}", "refId": "A" }
+      ],
+      "title": "Trạng thái Circuit Breaker (0=CLOSED, 1=HALF_OPEN, 2=OPEN)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 15 },
+      "id": 11,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "clamp_min(resilience4j_circuitbreaker_failure_rate{application=\"single-store-service\"}, 0)", "legendFormat": "{{name}} failure rate", "refId": "A" },
+        { "expr": "clamp_min(resilience4j_circuitbreaker_slow_call_rate{application=\"single-store-service\"}, 0)", "legendFormat": "{{name}} slow call rate", "refId": "B" }
+      ],
+      "title": "Circuit Breaker Failure Rate & Slow Call Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 15 },
+      "id": 12,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum by (name, kind) (rate(resilience4j_circuitbreaker_calls_seconds_count{application=\"single-store-service\"}[1m]))", "legendFormat": "{{name}} {{kind}}", "refId": "A" },
+        { "expr": "sum by (name) (rate(resilience4j_circuitbreaker_not_permitted_calls_total{application=\"single-store-service\"}[1m]))", "legendFormat": "{{name}} not_permitted", "refId": "B" }
+      ],
+      "title": "Circuit Breaker Calls & Blocked (Not Permitted)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 15 },
+      "id": 13,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum by (cache, outcome) (rate(store_cache_requests_total{application=\"single-store-service\"}[1m]))", "legendFormat": "{{cache}} {{outcome}}", "refId": "A" },
+        { "expr": "sum by (outcome) (rate(store_cache_evictions_total{application=\"single-store-service\"}[1m]))", "legendFormat": "evict {{outcome}}", "refId": "B" }
+      ],
+      "title": "Redis Product Cache (Hit / Miss / Error / CB Open)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 },
+      "id": 103,
+      "title": "4. Chỉ số nghiệp vụ (Business & Security Metrics)",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 24 },
+      "id": 14,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "store_orders_placed_total{application=\"single-store-service\"}", "legendFormat": "Tổng đơn tạo", "refId": "A" },
+        { "expr": "store_auth_registrations_total{application=\"single-store-service\"}", "legendFormat": "Tổng khách hàng đăng ký", "refId": "B" }
+      ],
+      "title": "Đơn hàng đã tạo & Đăng ký tài khoản (Tích lũy)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 24 },
+      "id": 15,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "store_orders_revenue_vnd_total{application=\"single-store-service\"}", "legendFormat": "Tổng doanh thu (VND)", "refId": "A" },
+        { "expr": "sum by (from, to) (store_orders_status_transitions_total{application=\"single-store-service\"})", "legendFormat": "Trạng thái {{from}} -> {{to}}", "refId": "B" }
+      ],
+      "title": "Doanh thu (VND) & Chuyển trạng thái đơn hàng",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 24 },
+      "id": 16,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum by (outcome) (rate(store_auth_login_attempts_total{application=\"single-store-service\"}[5m]))", "legendFormat": "login {{outcome}}", "refId": "A" }
+      ],
+      "title": "Lượt đăng nhập theo kết quả (Success / Fail / Throttled)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 32 },
+      "id": 104,
+      "title": "5. Hạ tầng Database (HikariCP), JVM & Redis",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 33 },
+      "id": 17,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "hikaricp_connections_active{application=\"single-store-service\"}", "legendFormat": "active", "refId": "A" },
+        { "expr": "hikaricp_connections_idle{application=\"single-store-service\"}", "legendFormat": "idle", "refId": "B" },
+        { "expr": "hikaricp_connections_pending{application=\"single-store-service\"}", "legendFormat": "pending", "refId": "C" },
+        { "expr": "hikaricp_connections_max{application=\"single-store-service\"}", "legendFormat": "max", "refId": "D" }
+      ],
+      "title": "HikariCP Connection Pool",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 33 },
+      "id": 18,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum(jvm_memory_used_bytes{application=\"single-store-service\",area=\"heap\"})", "legendFormat": "Heap Used", "refId": "A" },
+        { "expr": "sum(jvm_memory_committed_bytes{application=\"single-store-service\",area=\"heap\"})", "legendFormat": "Heap Committed", "refId": "B" },
+        { "expr": "sum(jvm_memory_max_bytes{application=\"single-store-service\",area=\"heap\"})", "legendFormat": "Heap Max", "refId": "C" }
+      ],
+      "title": "JVM Heap Memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 33 },
+      "id": 19,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "process_cpu_usage{application=\"single-store-service\"}", "legendFormat": "Process CPU", "refId": "A" },
+        { "expr": "system_cpu_usage{application=\"single-store-service\"}", "legendFormat": "System CPU", "refId": "B" }
+      ],
+      "title": "CPU Usage (Process & System)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 33 },
+      "id": 20,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "jvm_threads_live_threads{application=\"single-store-service\"}", "legendFormat": "JVM Live Threads", "refId": "A" },
+        { "expr": "rate(redis_commands_processed_total{job=\"redis\"}[1m])", "legendFormat": "Redis ops/s", "refId": "B" },
+        { "expr": "redis_connected_clients{job=\"redis\"}", "legendFormat": "Redis Clients", "refId": "C" }
+      ],
+      "title": "JVM Threads & Redis Exporter",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": ["single-store", "spring-boot", "prometheus", "resilience4j"],
+  "templating": { "list": [] },
+  "time": { "from": "now-15m", "to": "now" },
+  "timepicker": {},
+  "timezone": "Asia/Ho_Chi_Minh",
+  "title": "Single Store Service — System & Resilience Monitoring",
+  "uid": "single-store-overview",
+  "version": 1
+}
