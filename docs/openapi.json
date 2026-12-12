@@ -1007,6 +1007,9 @@
             "description": "Đã tạo.",
             "content": {
               "application/json": {
+                "parameters": [
+                  { "$ref": "#/components/parameters/IdempotencyKey" }
+                ],
                 "schema": {
                   "$ref": "#/components/schemas/OrderResponse"
                 }
@@ -1027,6 +1030,14 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "description": "Idempotency-Key đã được dùng với nội dung request khác (422).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/DatabaseError"
@@ -1055,6 +1066,9 @@
           "Orders"
         ],
         "operationId": "createOrder",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
         "summary": "Đặt đơn trực tiếp",
         "description": "Quyền: CUSTOMER. Thay productId bằng ID thực. Lấy giá từ database, lưu snapshot tên/giá; lưu đơn PENDING, trừ kho và ghi SALE cùng transaction. Không có idempotency key.",
         "security": [
@@ -1090,6 +1104,14 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "description": "Idempotency-Key đã được dùng với nội dung request khác (422).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/DatabaseError"
@@ -1624,6 +1646,13 @@
       }
     },
     "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "maxLength": 128 },
+        "description": "Tùy chọn. Chỉ có tác dụng khi IDEMPOTENCY_ENABLED=true: gửi lại cùng khóa và cùng nội dung sẽ nhận đúng response cũ, không tạo đơn mới. Tối đa 128 ký tự."
+      },
       "Page": {
         "name": "page",
         "in": "query",

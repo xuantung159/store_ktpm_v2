@@ -54,6 +54,12 @@ app:
       # Khóa tạm một email sau N lần đăng nhập sai trong khoảng lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}
+  idempotency:
+    # Idempotency-Key cho POST /api/orders và /api/cart/checkout (false = hành vi Pha 1)
+    enabled: ${IDEMPOTENCY_ENABLED:false}
+    ttl: ${IDEMPOTENCY_TTL:PT24H}
+    processing-timeout: ${IDEMPOTENCY_PROCESSING_TIMEOUT:PT2M}
+    cleanup-interval-ms: ${IDEMPOTENCY_CLEANUP_INTERVAL_MS:3600000}
   reservation:
     # Giữ chỗ tồn kho có hết hạn + mock payment (false = hành vi Pha 1)
     enabled: ${RESERVATION_ENABLED:false}
