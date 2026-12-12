@@ -5,6 +5,7 @@ import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.model.User;
 
 import java.util.Optional;
+import vn.edu.sales.domain.model.UserStatus;
 
 @Repository
 public class UserRepositoryAdapter implements UserRepository {
@@ -44,6 +45,11 @@ public class UserRepositoryAdapter implements UserRepository {
     @Override
     public void updatePassword(Long id, String passwordHash) {
         repository.updatePassword(id, passwordHash);
+    }
+
+    @Override
+    public void updateStatus(Long id, UserStatus status, boolean revokeTokens) {
+        repository.updateStatus(id, status, revokeTokens ? 1 : 0);
     }
 
     private User toDomain(UserJpaEntity entity) {

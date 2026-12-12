@@ -48,7 +48,7 @@ public class OrderService {
         if (uniqueIds.size() != lines.size()) throw new IllegalArgumentException("Không được lặp sản phẩm trong đơn hàng");
 
         return transactionRunner.execute(() -> {
-            User user = activeUser(customerEmail);
+            AuthIdentity user = activeUser(customerEmail);
             List<Long> ids = uniqueIds.stream().sorted().toList();
             Map<Long, Product> products = productRepository.findAllByIdsForUpdate(ids).stream()
                     .collect(Collectors.toMap(Product::id, Function.identity()));
@@ -89,14 +89,9 @@ public class OrderService {
         return search(activeUser(email).id(), status, code, page, size);
     }
 
-    private User activeUser(String email) {
-        User user = userRepository.findByEmail(email.toLowerCase(Locale.ROOT))
+    private AuthIdentity activeUser(String email) {
+        AuthIdentity user = userRepository.findIdentityByEmail(email.toLowerCase(Locale.ROOT))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng"));
-
-        if (user.status() != UserStatus.ACTIVE) {
-            throw new BusinessConflictException("Tài khoản khách hàng không ở trạng thái hoạt động");
-        }
-
         return user;
     }
 
@@ -122,7 +117,7 @@ public class OrderService {
     }
 
     public Order getMineById(String customerEmail, Long id) {
-        User user = activeUser(customerEmail);
+        AuthIdentity user = activeUser(customerEmail);
         return orderRepository.findById(id).filter(order -> order.userId().equals(user.id()))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
     }
@@ -134,7 +129,7 @@ public class OrderService {
 
     public Order cancelMine(String customerEmail, Long id) {
         return transactionRunner.execute(() -> {
-            User user = activeUser(customerEmail);
+            AuthIdentity user = activeUser(customerEmail);
             Order order = orderRepository.findByIdForUpdate(id)
                     .filter(found -> found.userId().equals(user.id()))
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
@@ -150,7 +145,7 @@ public class OrderService {
 
     public Order changeStatus(String actorEmail, Long id, OrderStatus nextStatus) {
         return transactionRunner.execute(() -> {
-            User actor = userRepository.findByEmail(actorEmail.toLowerCase(Locale.ROOT))
+            AuthIdentity actor = userRepository.findIdentityByEmail(actorEmail.toLowerCase(Locale.ROOT))
                     .filter(user -> user.role() == Role.ADMIN && user.status() == UserStatus.ACTIVE)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ADMIN đang hoạt động"));
             Order order = orderRepository.findByIdForUpdate(id)

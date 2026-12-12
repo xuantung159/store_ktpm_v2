@@ -13,6 +13,7 @@ import vn.edu.sales.application.services.LoginAttemptLimiter;
 import vn.edu.sales.application.services.OrderSearchMode;
 import vn.edu.sales.application.services.OrderService;
 import vn.edu.sales.application.services.PasswordChangeService;
+import vn.edu.sales.application.services.UserAdminService;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -69,5 +70,10 @@ public class ApplicationBeanConfig {
     PasswordChangeService passwordChangeService(UserRepository users, PasswordHasher passwords,
                                                 TransactionRunner transactions) {
         return new PasswordChangeService(users, passwords, transactions);
+    }
+
+    @Bean
+    UserAdminService userAdminService(UserRepository users, TransactionRunner transactions) {
+        return new UserAdminService(users, transactions);
     }
 }

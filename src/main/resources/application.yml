@@ -29,7 +29,6 @@ spring:
 
   data:
     redis:
-      # Use Redis only as a cache; do not use Redis repositories.
       repositories:
         enabled: false
       host: ${REDIS_HOST:localhost}
@@ -71,7 +70,6 @@ app:
   search:
     products:
       mode: ${PRODUCT_SEARCH_MODE:like}
-      # Duration to cache the total result count so list requests do not run COUNT(*) again. PT0S = disabled (Phase 1).
       count-cache-ttl: ${PRODUCT_SEARCH_COUNT_CACHE_TTL:PT0S}
       # Must match MySQL's innodb_ft_min_token_size (default: 3).
       fulltext-min-token-size: ${PRODUCT_SEARCH_FT_MIN_TOKEN_SIZE:3}
@@ -83,6 +81,11 @@ app:
       detail-ttl: ${PRODUCT_CACHE_DETAIL_TTL:PT10M}
       list-ttl: ${PRODUCT_CACHE_LIST_TTL:PT1M}
       invalidation-mode: ${PRODUCT_CACHE_INVALIDATION_MODE:full}
+    auth-user:
+      enabled: ${AUTH_USER_CACHE_ENABLED:false}
+      key-prefix: ${AUTH_USER_CACHE_KEY_PREFIX:store}
+      ttl: ${AUTH_USER_CACHE_TTL:PT30S}
+      redis-retry-after: ${AUTH_USER_CACHE_REDIS_RETRY_AFTER:PT5S}
   cors:
     # Comma-separated list of origins; empty means same-origin only.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}

@@ -62,7 +62,7 @@ public class CartService {
     }
 
     private Long customerId(String email) {
-        return users.findByEmail(email.toLowerCase(Locale.ROOT))
+        return users.findIdentityByEmail(email.toLowerCase(Locale.ROOT))
                 .filter(user -> user.role() == Role.CUSTOMER && user.status() == UserStatus.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng đang hoạt động")).id();
     }
