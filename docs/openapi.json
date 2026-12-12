@@ -1002,14 +1002,14 @@
         "x-roles": [
           "CUSTOMER"
         ],
+        "parameters": [
+                  { "$ref": "#/components/parameters/IdempotencyKey" }
+                ],
         "responses": {
           "201": {
             "description": "Đã tạo.",
             "content": {
               "application/json": {
-                "parameters": [
-                  { "$ref": "#/components/parameters/IdempotencyKey" }
-                ],
                 "schema": {
                   "$ref": "#/components/schemas/OrderResponse"
                 }
