@@ -30,15 +30,9 @@ public class JdbcCartStore implements CartStore {
 
     @Override
     public void put(Long userId, Long productId, int quantity) {
-        Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM cart_items WHERE user_id=? AND product_id=?",
-                Integer.class, userId, productId);
-        if (existing != null && existing > 0) {
-            jdbc.update("UPDATE cart_items SET quantity=?,updated_at=CURRENT_TIMESTAMP " +
-                    "WHERE user_id=? AND product_id=?", quantity, userId, productId);
-        } else {
-            jdbc.update("INSERT INTO cart_items(user_id,product_id,quantity) VALUES(?,?,?)",
-                    userId, productId, quantity);
-        }
+        jdbc.update("INSERT INTO cart_items(user_id,product_id,quantity) VALUES(?,?,?) " +
+                        "ON DUPLICATE KEY UPDATE quantity=VALUES(quantity),updated_at=CURRENT_TIMESTAMP",
+                userId, productId, quantity);
     }
 
     @Override
