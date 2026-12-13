@@ -5,6 +5,7 @@ Thư mục này chứa bộ kiểm thử tải tái lập trên Kaggle CPU cho `
 - Minh chứng Phase 1 (baseline commit `941ec24`): [REPORT.md](REPORT.md) và [results/20261021T023505Z](results/20261021T023505Z).
 - Báo cáo cập nhật & tối ưu Phase 2 (kèm đo thực nghiệm cục bộ trên dữ liệu lớn): [KAGGLE_LOAD_TEST_V2_REPORT.md](KAGGLE_LOAD_TEST_V2_REPORT.md).
 - Báo cáo Task 1.3 (2 instances API sau Nginx Load Balancer, đối chiếu E9 & stateless rate-limit): [REPORT_TASK_1_3_NGINX_LB.md](REPORT_TASK_1_3_NGINX_LB.md).
+- Task 2.5 (thí nghiệm E1/E2/E3: hotspot, giữ chỗ, idempotency): [REPORT_TASK_2_5.md](REPORT_TASK_2_5.md) và mục [Task 2.5](#task-25--thí-nghiệm-e1-e2-e3) bên dưới.
 
 ## Những cải tiến chính ở Phase 2
 
@@ -78,4 +79,29 @@ python3 performance/kaggle_local_benchmark.py \
   --jar target/single-store-service-0.0.1-SNAPSHOT.jar \
   --scale medium \
   --output-json performance/results/kaggle_v2_benchmark.json
+```
+
+
+## Task 2.5 — Thí nghiệm E1, E2, E3
+
+Kịch bản one-shot nằm trong `locustfile.py` (chọn bằng `LOAD_SCENARIO`), runner là `kaggle_run.py --experiment`, logic kế hoạch/SQL bất biến/phân tích nằm trong `experiments.py`.
+
+| Thí nghiệm | Cấu hình API | Tải | Bất biến chính |
+|---|---|---|---|
+| **E1** hotspot | `INVENTORY_STRATEGY` = pessimistic / optimistic / atomic | N = 50/100/200 user mua 1 SP (S = 100) cùng lúc | không âm kho, không bán vượt, bảo toàn `S - tồn = Σ đơn còn hiệu lực`, sổ cái khớp |
+| **E2** giữ chỗ | `RESERVATION_ENABLED=true`, TTL 20s, job 1s | như E1; 100% hoặc 50% user gọi `mock-pay`, còn lại bỏ thanh toán | hoàn kho đúng 1 lần, giữ chỗ ↔ trạng thái đơn, không còn giữ chỗ quá hạn |
+| **E3** idempotency | `IDEMPOTENCY_ENABLED=true` | N = 50/100/200 user, mỗi đơn gửi 2–5 lần cùng `Idempotency-Key` (50% tuần tự, 50% song song) + 1 lượt control không khóa | mỗi đơn logic ≤ 1 đơn thật, khóa trỏ đúng đơn, không còn khóa PROCESSING |
+
+Biến môi trường của scenario (xem docstring `locustfile.py`): `LOAD_SCENARIO=hotspot|duplicate`, `LOAD_SCENARIO_USERS`, `LOAD_HOTSPOT_PAY_RATIO`, `LOAD_DUP_MIN/MAX`, `LOAD_DUP_PARALLEL_RATIO`, `LOAD_DUP_USE_KEY`, `LOAD_SCENARIO_OUTPUT` (JSONL từng lần gửi).
+
+Chạy trên Kaggle (session mới, Internet On): import `performance/kaggle_experiments.ipynb`, nhập tên nhánh, chạy tuần tự các cell; hoặc
+
+```bash
+python3 performance/kaggle_run.py --experiment all      # hoặc e1 / e2 / e3 / e1,e3
+```
+
+Mỗi lượt tạo sản phẩm mới có đúng S = 100 + dòng `OPENING_BALANCE`, chạy Locust, (E2) chờ job giải phóng giữ chỗ, rồi chạy toàn bộ SQL bất biến. Kết quả ghi vào `/kaggle/working/single_store_load/experiments-<timestamp>/`: `REPORT_TASK_2_5.md` (bảng + phân tích sinh tự động từ số đo), `experiments_results.json`, `*_attempts.jsonl`, CSV/HTML của Locust, `api.log`. Runner thoát với mã 1 nếu có bất biến nào không đạt.
+
+```bash
+python3 -m unittest performance.test_experiments   # kiểm thử offline SQL bất biến + phân tích (SQLite)
 ```

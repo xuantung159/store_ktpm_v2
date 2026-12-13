@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
+    from performance import experiments as exp
     from performance.kaggle_dataset import generate_seed_sql, resolve_preset
     from performance.report import build_report, summarize_prometheus_delta
     from performance.verify_stateless_lb import (
@@ -45,6 +46,7 @@ try:
         probe_round_robin,
     )
 except ImportError:
+    import experiments as exp
     from kaggle_dataset import generate_seed_sql, resolve_preset
     from report import build_report, summarize_prometheus_delta
     from verify_stateless_lb import (
@@ -216,6 +218,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=env_bool("LOAD_VERIFY_RATE_LIMIT", False),
         help="Verify RATE_LIMIT_BACKEND=memory vs redis across 2 instances behind Nginx",
     )
+    parser.add_argument(
+        "--experiment",
+        default=os.environ.get("LOAD_EXPERIMENT", ""),
+        help="Task 2.5: run hotspot/duplicate experiments instead of the weighted load test. "
+             "Comma list of e1,e2,e3 or 'all' (E1 strategies x N, E2 reservation + abandoned payment, E3 idempotency)",
+    )
     return parser.parse_args(argv)
 
 
@@ -230,6 +238,11 @@ def output(command):
 
 def mysql(sql: str) -> str:
     return output(["mysql", "-uroot", "-N", "-e", sql])
+
+
+def mysql_db(sql: str) -> str:
+    """Run SQL against single_store_team (unqualified table names)."""
+    return output(["mysql", "-uroot", "-N", "--default-character-set=utf8mb4", "single_store_team", "-e", sql])
 
 
 def mysql_exec_file(sql_file: Path, database: str = "single_store_team") -> None:
@@ -427,6 +440,7 @@ def start_api(
     rate_limit_backend: str | None = None,
     flyway_enabled: bool = True,
     verify_migrations: bool = True,
+    extra_env: dict[str, str] | None = None,
 ):
     env = {
         **os.environ,
@@ -459,6 +473,8 @@ def start_api(
     }
     if rate_limit_backend:
         env["RATE_LIMIT_BACKEND"] = rate_limit_backend
+    if extra_env:
+        env.update(extra_env)
     jvm_args = tuning["jvm_opts"].split()
     api_log = log_path.open("a", encoding="utf-8")
     process = subprocess.Popen(
@@ -572,6 +588,7 @@ def start_api_cluster(
     tuning: dict,
     rate_limit_backend: str | None = None,
     verify_migrations: bool = True,
+    extra_env: dict[str, str] | None = None,
 ) -> dict:
     """Start 1 direct API process or N API processes behind Nginx round-robin LB."""
     ports = resolve_instance_ports(instances, base_port=base_port, single_port=lb_port)
@@ -600,6 +617,7 @@ def start_api_cluster(
                 rate_limit_backend=rate_limit_backend,
                 flyway_enabled=(idx == 1),
                 verify_migrations=(verify_migrations and idx == 1),
+                extra_env=extra_env,
             )
             procs.append((proc, log_handle, port))
 
@@ -932,8 +950,220 @@ def run_single_phase(
     return finished.returncode, metrics, resources
 
 
+# --------------------------------------------------------------------------------------------
+# Task 2.5 - experiments E1/E2/E3 (hotspot + duplicate scenarios in locustfile.py)
+# --------------------------------------------------------------------------------------------
+def seed_experiment_users(count: int) -> list[dict]:
+    """Create `count` customers once (one real BCrypt hash, bulk INSERT) and log them in in parallel."""
+    template_email = f"exp-template-{secrets.token_hex(4)}@example.com"
+    api_post(
+        "/api/auth/register",
+        {"fullName": "Experiment Template", "email": template_email, "password": CUSTOMER_PASSWORD},
+        expected=201,
+    )
+    bcrypt_hash = mysql_db(f"SELECT password_hash FROM users WHERE email='{template_email}'").strip()
+    if not bcrypt_hash.startswith("$2"):
+        raise RuntimeError("Failed to read BCrypt hash for the experiment template user")
+    rows = ",".join(
+        f"('exp-user-{idx:04d}@example.com','{bcrypt_hash}','Experiment User {idx:04d}')" for idx in range(1, count + 1)
+    )
+    mysql_db(f"INSERT INTO users (email, password_hash, full_name) VALUES {rows}")
+
+    def login_one(idx: int) -> dict:
+        email = f"exp-user-{idx:04d}@example.com"
+        token = api_post("/api/auth/login", {"email": email, "password": CUSTOMER_PASSWORD})["accessToken"]
+        return {"email": email, "password": CUSTOMER_PASSWORD, "token": token}
+
+    workers = min(8, max(2, os.cpu_count() or 4))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        users = list(pool.map(login_one, range(1, count + 1)))
+    print(f"Prepared {len(users)} experiment users.", flush=True)
+    return users
+
+
+def create_experiment_product(spec) -> int:
+    """New product with exactly `stock` units and a matching OPENING_BALANCE ledger row (ledger starts consistent)."""
+    sku = f"EXP-{spec.run_id}".upper()
+    mysql_db(
+        "INSERT INTO products (sku, name, description, price, stock_quantity, status) "
+        f"VALUES ('{sku}', 'Hotspot {spec.run_id}', 'Sản phẩm thí nghiệm Task 2.5', 199000.00, {spec.stock}, 'ACTIVE')"
+    )
+    product_id = int(mysql_db(f"SELECT id FROM products WHERE sku='{sku}'"))
+    mysql_db(
+        "INSERT INTO inventory_movements (product_id, order_id, movement_type, quantity_change, stock_before, "
+        f"stock_after, reference_code, note) VALUES ({product_id}, NULL, 'OPENING_BALANCE', {spec.stock}, 0, "
+        f"{spec.stock}, 'EXP-OPEN-{spec.run_id}', 'Tồn đầu thí nghiệm')"
+    )
+    subprocess.run(["redis-cli", "FLUSHDB"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return product_id
+
+
+def run_experiment_locust(spec, product_id: int, users: list[dict], out_dir: Path, lb_port: int) -> tuple[int, Path]:
+    attempts = out_dir / f"{spec.run_id}_attempts.jsonl"
+    attempts.unlink(missing_ok=True)
+    bundle = {"users": [{**user, "product_id": product_id} for user in users[: spec.users]],
+              "hot_product_ids": [product_id], "long_tail_product_ids": [product_id], "hotspot_product_ids": [product_id]}
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", prefix="exp-fixtures-", delete=False) as handle:
+        json.dump(bundle, handle)
+        fixture_path = Path(handle.name)
+    command = [
+        sys.executable, "-m", "locust", "-f", str(REPO / "performance/locustfile.py"), "--headless",
+        "--host", f"http://127.0.0.1:{lb_port}", "-u", str(spec.users), "-r", str(spec.users), "-t", "120s",
+        "--csv", str(out_dir / spec.run_id), "--html", str(out_dir / f"{spec.run_id}_report.html"),
+    ]
+    env = {**os.environ, "LOAD_FIXTURES_PATH": str(fixture_path), "LOAD_HTTP_CLIENT": "fast",
+           "LOAD_SCENARIO_OUTPUT": str(attempts), **spec.locust_env()}
+    try:
+        with (out_dir / f"{spec.run_id}_locust.log").open("w", encoding="utf-8") as log:
+            finished = subprocess.run(command, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                      check=False, timeout=240)
+    finally:
+        fixture_path.unlink(missing_ok=True)
+    return finished.returncode, attempts
+
+
+def drain_reservations(product_id: int, timeout_seconds: int) -> float:
+    """Wait until the expiry job has released every overdue ACTIVE reservation of the product."""
+    started = time.monotonic()
+    while time.monotonic() - started < timeout_seconds:
+        overdue = int(mysql_db(
+            f"SELECT COUNT(*) FROM inventory_reservations WHERE product_id={product_id} "
+            "AND status='ACTIVE' AND expires_at < NOW(6)"))
+        active = int(mysql_db(
+            f"SELECT COUNT(*) FROM inventory_reservations WHERE product_id={product_id} AND status='ACTIVE'"))
+        if active == 0 and overdue == 0:
+            break
+        time.sleep(1.0)
+    time.sleep(2.0)   # let the last expiry transaction commit before the audit
+    return round(time.monotonic() - started, 1)
+
+
+def collect_run_result(spec, product_id: int, locust_exit: int, attempts: Path, drain_seconds: float | None) -> dict:
+    records = exp.load_records(attempts)
+    if not records:
+        raise RuntimeError(f"No attempts recorded in {attempts}; inspect {spec.run_id}_locust.log")
+    summary = exp.summarize_attempts(spec, records)
+    scalar = lambda sql: int(mysql_db(sql))  # noqa: E731
+    invariants = exp.evaluate_invariants(scalar, spec, product_id)
+    orders_on_product = int(mysql_db(
+        f"SELECT COUNT(DISTINCT order_id) FROM order_items WHERE product_id={product_id}"))
+    statuses: dict[str, int] = {}
+    for line in mysql_db(
+        "SELECT o.status, COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id=o.id "
+        f"WHERE oi.product_id={product_id} GROUP BY o.status"
+    ).splitlines():
+        if line.strip():
+            name, count = line.split("\t")
+            statuses[name] = int(count)
+    checks = exp.client_checks(spec, summary, orders_on_product)
+    return {
+        "spec": exp.spec_dict(spec),
+        "product_id": product_id,
+        "locust_exit_code": locust_exit,
+        "summary": summary,
+        "invariants": invariants,
+        "checks": checks,
+        "sql_pass_rate": exp.sql_pass_rate(invariants),
+        "passed": exp.run_passed(invariants, checks),
+        "final_stock": int(mysql_db(f"SELECT stock_quantity FROM products WHERE id={product_id}")),
+        "orders_on_product": orders_on_product,
+        "order_status_counts": statuses,
+        "drain_seconds": drain_seconds,
+    }
+
+
+def run_experiments(args) -> int:
+    selection = ["e1", "e2", "e3"] if args.experiment.strip().lower() == "all" else args.experiment.split(",")
+    runs = exp.plan_runs(selection)
+    if not WORKING.is_dir() or getattr(os, "geteuid", lambda: -1)() != 0 or platform.system() != "Linux":
+        raise RuntimeError("Only run this script as root inside a Kaggle Linux CPU notebook")
+    if output(["git", "status", "--porcelain"]) and not env_bool("LOAD_ALLOW_DIRTY", False):
+        raise RuntimeError("Commit source changes before benchmarking; use a clean Git checkout")
+    global HOST
+    HOST = f"http://127.0.0.1:{args.lb_port}"
+
+    tuning = {
+        "jvm_opts": os.environ.get("LOAD_JVM_OPTS", "-Xms1g -Xmx4g -XX:+UseG1GC"),
+        "hikari_max_pool": int(os.environ.get("LOAD_HIKARI_MAX_POOL", "40")),
+        "hikari_min_idle": int(os.environ.get("LOAD_HIKARI_MIN_IDLE", "10")),
+        "tomcat_max_threads": int(os.environ.get("LOAD_TOMCAT_THREADS", "200")),
+        "mysql_buffer_pool": os.environ.get("LOAD_MYSQL_BUFFER_POOL", "2G"),
+        "mysql_max_connections": int(os.environ.get("LOAD_MYSQL_MAX_CONNECTIONS", "300")),
+        "redis_maxmemory": os.environ.get("LOAD_REDIS_MAXMEMORY", "512mb"),
+    }
+    run_dir = WORKING / "single_store_load" / ("experiments-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+    run_dir.mkdir(parents=True, exist_ok=False)
+    print(f"Evidence directory: {run_dir} ({len(runs)} runs planned)", flush=True)
+
+    cluster: dict | None = None
+    results: list[dict] = []
+    try:
+        redis_version, _ = prepare_system(tuning, install_nginx=False)
+        database_password, mysql_version = prepare_mysql()
+        jar_path = build_jar()
+        admin_email = f"load-admin-{secrets.token_hex(5)}@example.com"
+        admin_password = "Aa1!" + secrets.token_urlsafe(16)
+        jwt_secret = base64.b64encode(secrets.token_bytes(48)).decode("ascii")
+        metadata = {
+            "environment": "Kaggle CPU Notebook",
+            "git_commit": output(["git", "rev-parse", "HEAD"]),
+            "cpu_count": os.cpu_count(),
+            "memory_gb": memory_gb(),
+            "java_version": output(["java", "-version"]).splitlines()[0],
+            "mysql_version": mysql_version,
+            "redis_version": redis_version,
+            "locust_version": output([sys.executable, "-m", "locust", "--version"]),
+            "stock": exp.STOCK,
+            "reservation_ttl_seconds": exp.RESERVATION_TTL_SECONDS,
+            "runs": [exp.spec_dict(run) for run in runs],
+        }
+        users: list[dict] | None = None
+        current_signature = None
+        max_users = max(run.users for run in runs)
+        for spec in runs:
+            if spec.config_signature() != current_signature:
+                stop_api_cluster(cluster)
+                cluster = start_api_cluster(
+                    jar_path, run_dir, database_password, admin_email, admin_password, jwt_secret,
+                    instances=1, base_port=args.base_port, lb_port=args.lb_port, cache_enabled=True,
+                    tuning=tuning, verify_migrations=(users is None), extra_env=spec.api_env(),
+                )
+                current_signature = spec.config_signature()
+                if users is None:
+                    users = seed_experiment_users(max_users)
+                print(f"API config {spec.api_env()}", flush=True)
+            print(f"=== {spec.run_id}: {spec.title}", flush=True)
+            result: dict
+            try:
+                product_id = create_experiment_product(spec)
+                exit_code, attempts = run_experiment_locust(spec, product_id, users, run_dir, args.lb_port)
+                drain = None
+                if spec.reservation:
+                    drain = drain_reservations(product_id, exp.RESERVATION_TTL_SECONDS + 40)
+                result = collect_run_result(spec, product_id, exit_code, attempts, drain)
+            except Exception as error:  # noqa: BLE001 - keep going: report the infra failure of this run only
+                print(f"Run {spec.run_id} failed: {error}", flush=True)
+                result = {"spec": exp.spec_dict(spec), "error": str(error), "invariants": [], "checks": [],
+                          "passed": False}
+            results.append(result)
+            print(f"    -> {'ERROR' if result.get('error') else ('PASS' if result['passed'] else 'FAIL')}", flush=True)
+            (run_dir / "experiments_results.json").write_text(exp.results_to_json(results), encoding="utf-8")
+
+        report = exp.build_experiment_report(results, metadata)
+        (run_dir / "REPORT_TASK_2_5.md").write_text(report, encoding="utf-8")
+        (run_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
+        all_passed = all(item["passed"] for item in results)
+        print(report, flush=True)
+        print(f"Finished. All invariants: {'PASS' if all_passed else 'FAIL'}. Evidence in {run_dir}", flush=True)
+        return 0 if all_passed else 1
+    finally:
+        stop_api_cluster(cluster)
+
+
 def main(argv: list[str] | None = None):
     args = parse_args(argv)
+    if args.experiment.strip():
+        raise SystemExit(run_experiments(args))
     if args.instances < 1:
         raise ValueError(f"--instances must be >= 1, got {args.instances}")
     if not WORKING.is_dir() or getattr(os, "geteuid", lambda: -1)() != 0 or platform.system() != "Linux":

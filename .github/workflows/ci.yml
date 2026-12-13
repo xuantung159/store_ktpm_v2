@@ -23,7 +23,7 @@ jobs:
       - name: Verify smoke-script unit tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Verify load report generator
-        run: python3 -m unittest performance.test_report
+        run: python3 -m unittest performance.test_report performance.test_experiments
       - name: Save Java test reports
         if: always()
         uses: actions/upload-artifact@v4
