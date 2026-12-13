@@ -136,31 +136,33 @@ class RedisProductCatalogCacheInvalidationModeTest {
     }
 
     @Test
-    void selectiveStockOnlyChangeInsideTransactionDropsDetailTwiceButNeverTouchesTheList() {
+    void selectiveStockOnlyChangeInsideTransactionDropsDetailAfterCommitAndNeverTouchesTheList() {
         FakeRedis redis = new FakeRedis();
         RedisProductCatalogCache cache = cache(redis.template, CacheInvalidationMode.SELECTIVE);
+        cache.putProduct(mouse);
         TransactionSynchronizationManager.initSynchronization();
 
         cache.onProductsChanged(Map.of(7L, ProductChange.STOCK_QUANTITY));
-        cache.putProduct(mouse);
+        assertThat(cache.getProduct(7L)).contains(mouse);
+        assertThat(cache.listGeneration()).isZero();
         for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) sync.afterCommit();
 
         assertThat(cache.getProduct(7L)).isEmpty();
         assertThat(cache.listGeneration()).isZero();
-        verify(redis.template, times(2)).delete(List.of("test:product:7"));
+        verify(redis.template, times(1)).delete(List.of("test:product:7"));
     }
 
     @Test
-    void selectiveCatalogChangeInsideTransactionBumpsTheListBeforeAndAfterCommit() {
+    void selectiveCatalogChangeInsideTransactionBumpsTheListOnlyAfterCommit() {
         FakeRedis redis = new FakeRedis();
         RedisProductCatalogCache cache = cache(redis.template, CacheInvalidationMode.SELECTIVE);
         TransactionSynchronizationManager.initSynchronization();
 
         cache.onProductsChanged(Map.of(7L, ProductChange.CATALOG));
-        assertThat(cache.listGeneration()).isEqualTo(1);
+        assertThat(cache.listGeneration()).isZero();
         for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) sync.afterCommit();
 
-        assertThat(cache.listGeneration()).isEqualTo(2);
+        assertThat(cache.listGeneration()).isEqualTo(1);
     }
 
     @Test
