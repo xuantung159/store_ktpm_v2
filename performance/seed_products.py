@@ -10,7 +10,7 @@ import argparse
 import subprocess
 from pathlib import Path
 
-SQL_FILE = Path(__file__).resolve().parent / "sql" / "seed_products.sql"
+SQL_FILE = Path(__file__).resolve().parent / "sql" / "Seed_products.sql"
 MIN_COUNT = 1_000
 MAX_COUNT = 1_000_000
 

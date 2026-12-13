@@ -60,6 +60,43 @@ def build_report(run_dir):
         writer.writeheader()
         writer.writerows(results)
 
+    experiment = metadata.get("experiment")
+    experiment_lines = []
+    comparison_lines = []
+    if experiment:
+        experiment_lines = [
+            f"- Kịch bản: `{experiment['scenario']}`.",
+            "- Cấu hình: `" + json.dumps(experiment.get("configuration", {}), ensure_ascii=False,
+                                            sort_keys=True, separators=(",", ":")) + "`.",
+        ]
+        if "login_status_counts" in experiment:
+            experiment_lines.append(
+                "- Mã phản hồi login attack: `" + json.dumps(experiment["login_status_counts"],
+                                                               sort_keys=True) + "`."
+            )
+        if "database_queries" in experiment:
+            experiment_lines.append(
+                "- Query DB trong thời gian đo: `" + json.dumps(experiment["database_queries"],
+                                                                   sort_keys=True) + "`."
+            )
+        comparison_lines = [
+            "- Đây là một cấu hình thử nghiệm; chạy các cấu hình còn lại trên session Kaggle mới.",
+            "- Dùng `performance/compare_runs.py` để tổng hợp CSV và metadata từ nhiều lần chạy.",
+        ]
+    else:
+        experiment_lines = [
+            "- Trọng số tác vụ mục tiêu: 60% danh sách sản phẩm, 15% chi tiết, 10% đăng nhập, "
+            "10% đơn của tôi, 5% tạo đơn.",
+            "- Mỗi người dùng ảo có một sản phẩm tồn kho lớn riêng; request chuẩn bị "
+            "tài khoản/sản phẩm không tính vào số liệu Locust.",
+        ]
+        comparison_lines = [
+            "- Số liệu chỉ mô tả các pha có trong bảng; một pha smoke không chứng minh toàn bộ bốn mức tải.",
+            "- Các pha chạy tuần tự trên cùng database, dữ liệu người dùng/đơn tăng dần; "
+            "đây là giới hạn của phép so sánh giữa các pha.",
+            "- Kết quả là baseline Pha 1, không phải cam kết hiệu năng production.",
+        ]
+
     lines = [
         "# Báo cáo kiểm thử tải Single Store Team",
         "",
@@ -71,10 +108,7 @@ def build_report(run_dir):
         f"- MySQL: {metadata['mysql_version']}",
         f"- Locust: {metadata['locust_version']}",
         "- API và MySQL chạy trên cùng phiên CPU; Locust gọi qua localhost.",
-        "- Trọng số tác vụ mục tiêu: 60% danh sách sản phẩm, 15% chi tiết, 10% đăng nhập, "
-        "10% đơn của tôi, 5% tạo đơn.",
-        "- Mỗi người dùng ảo có một sản phẩm tồn kho lớn riêng; request chuẩn bị "
-        "tài khoản/sản phẩm không tính vào số liệu Locust.",
+        *experiment_lines,
         "",
         "| Pha | Users | Giây | Requests | Lỗi | Lỗi % | RPS | p50 ms | p95 ms | p99 ms |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -92,10 +126,7 @@ def build_report(run_dir):
         f"tổng request thất bại: {sum(row['failures'] for row in results)}.",
         f"- RPS từ pha đầu đến pha cuối có số liệu: {results[0]['rps']} → {results[-1]['rps']}; "
         f"p95 trong khoảng {min(row['p95_ms'] for row in results)}–{max(row['p95_ms'] for row in results)} ms.",
-        "- Số liệu chỉ mô tả các pha có trong bảng; một pha smoke không chứng minh toàn bộ bốn mức tải.",
-        "- Các pha chạy tuần tự trên cùng database, dữ liệu người dùng/đơn tăng dần; "
-        "đây là giới hạn của phép so sánh giữa các pha.",
-        "- Kết quả là baseline Pha 1, không phải cam kết hiệu năng production.",
+        *comparison_lines,
         "",
         "## Tệp minh chứng",
         "",
