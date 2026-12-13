@@ -50,7 +50,7 @@ public class CartService {
     public void clear(String email) { carts.clear(customerId(email)); }
 
     public Order checkout(String email, String recipientName, String recipientPhone, String shippingAddress) {
-        return transactions.execute(() -> {
+        return orders.inInventoryTransaction(() -> {
             Long userId = customerId(email);
             List<CartStore.Line> lines = carts.findByUserForUpdate(userId);
             if (lines.isEmpty()) throw new BusinessConflictException("Giỏ hàng trống");

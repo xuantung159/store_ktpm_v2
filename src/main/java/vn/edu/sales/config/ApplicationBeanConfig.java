@@ -13,6 +13,7 @@ import vn.edu.sales.application.services.LoginAttemptLimiter;
 import vn.edu.sales.application.services.OrderSearchMode;
 import vn.edu.sales.application.services.OrderService;
 import vn.edu.sales.application.services.PasswordChangeService;
+import vn.edu.sales.application.services.ReservationService;
 import vn.edu.sales.application.services.UserAdminService;
 
 import java.time.Clock;
@@ -42,9 +43,25 @@ public class ApplicationBeanConfig {
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
                               InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
+                              InventoryDeductionStrategy inventoryStrategy, ReservationStore reservationStore,
+                              @Value("${app.reservation.enabled:false}") boolean reservationEnabled,
+                              @Value("${app.reservation.ttl:PT15M}") Duration reservationTtl,
+                              StoreMetricsRecorder metrics,
                               @Value("${app.order.search-mode:n_plus_one}") String orderSearchMode) {
-        return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore, OrderSearchMode.parse(orderSearchMode));
+        return new OrderService(orderRepository, productRepository, userRepository, transactionRunner,
+                inventoryStore, orderSearchStore, inventoryStrategy,
+                reservationEnabled ? reservationStore : null, reservationTtl, Clock.systemUTC(), metrics,
+                OrderSearchMode.parse(orderSearchMode));
+    }
+
+    @Bean
+    ReservationService reservationService(@Value("${app.reservation.enabled:false}") boolean reservationEnabled,
+                                          @Value("${app.reservation.batch-size:100}") int batchSize,
+                                          ReservationStore reservationStore, OrderRepository orderRepository,
+                                          UserRepository userRepository, OrderService orderService,
+                                          TransactionRunner transactionRunner) {
+        return new ReservationService(reservationEnabled, batchSize, reservationStore, orderRepository,
+                userRepository, orderService, transactionRunner, Clock.systemUTC());
     }
 
     @Bean
@@ -56,8 +73,8 @@ public class ApplicationBeanConfig {
 
     @Bean
     AuthService authService(UserRepository users, PasswordHasher passwords, TokenProvider tokens,
-                            LoginAttemptLimiter loginAttempts) {
-        return new AuthService(users, passwords, tokens, loginAttempts);
+                            LoginAttemptLimiter loginAttempts, StoreMetricsRecorder metrics) {
+        return new AuthService(users, passwords, tokens, loginAttempts, metrics);
     }
 
     @Bean

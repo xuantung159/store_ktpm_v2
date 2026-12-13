@@ -16,6 +16,11 @@ public interface ProductRepository {
 
     List<Product> findAllByIdsForUpdate(List<Long> ids);
 
+    /** Đọc không khóa (dùng cho optimistic). */
+    default List<Product> findAllByIds(List<Long> ids) {
+        return ids.stream().sorted().map(this::findById).flatMap(Optional::stream).toList();
+    }
+
     List<Product> saveAll(List<Product> products);
 
     boolean existsBySku(String sku);

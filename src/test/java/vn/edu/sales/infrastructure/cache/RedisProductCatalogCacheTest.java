@@ -90,21 +90,22 @@ class RedisProductCatalogCacheTest {
     }
 
     @Test
-    void evictionInsideTransactionRunsAgainAfterCommit() {
+    void evictionInsideTransactionHappensOnlyAfterCommit() {
         FakeRedis redis = new FakeRedis();
         RedisProductCatalogCache cache = cache(redis.template);
+        cache.putProduct(product);
         TransactionSynchronizationManager.initSynchronization();
 
         cache.evictProducts(List.of(7L));
-        assertThat(cache.listGeneration()).isEqualTo(1);
+        // Transaction chưa commit: chưa được chạm vào Redis.
+        assertThat(cache.getProduct(7L)).contains(product);
+        assertThat(cache.listGeneration()).isZero();
 
-        // Một request khác nạp bản cũ vào cache trong lúc transaction chưa commit.
-        cache.putProduct(product);
         for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) sync.afterCommit();
 
         assertThat(cache.getProduct(7L)).isEmpty();
-        assertThat(cache.listGeneration()).isEqualTo(2);
-        verify(redis.template, times(2)).delete(List.of("test:product:7"));
+        assertThat(cache.listGeneration()).isEqualTo(1);
+        verify(redis.template, times(1)).delete(List.of("test:product:7"));
     }
 
     private RedisProductCatalogCache cache(StringRedisTemplate template) {

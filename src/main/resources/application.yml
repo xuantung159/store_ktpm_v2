@@ -40,6 +40,7 @@ spring:
 
 server:
   port: ${SERVER_PORT:18080}
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
 
 app:
   rate-limit:
@@ -73,6 +74,24 @@ app:
       count-cache-ttl: ${PRODUCT_SEARCH_COUNT_CACHE_TTL:PT0S}
       # Must match MySQL's innodb_ft_min_token_size (default: 3).
       fulltext-min-token-size: ${PRODUCT_SEARCH_FT_MIN_TOKEN_SIZE:3}
+  idempotency:
+    # Idempotency-Key cho POST /api/orders và /api/cart/checkout (false = hành vi Pha 1)
+    enabled: ${IDEMPOTENCY_ENABLED:false}
+    ttl: ${IDEMPOTENCY_TTL:PT24H}
+    processing-timeout: ${IDEMPOTENCY_PROCESSING_TIMEOUT:PT2M}
+    cleanup-interval-ms: ${IDEMPOTENCY_CLEANUP_INTERVAL_MS:3600000}
+  reservation:
+    # Giữ chỗ tồn kho có hết hạn + mock payment (false = hành vi Pha 1)
+    enabled: ${RESERVATION_ENABLED:false}
+    ttl: ${RESERVATION_TTL:PT15M}
+    batch-size: ${RESERVATION_BATCH_SIZE:100}
+    job-interval-ms: ${RESERVATION_JOB_INTERVAL_MS:5000}
+  inventory:
+      # pessimistic (mặc định) | optimistic | atomic
+      strategy: ${INVENTORY_STRATEGY:pessimistic}
+      optimistic:
+        max-attempts: ${INVENTORY_OPTIMISTIC_MAX_ATTEMPTS:8}
+        backoff-ms: ${INVENTORY_OPTIMISTIC_BACKOFF_MS:5}
   cache:
     products:
       # Disabled by default (local/test H2 does not need Redis). Enabled by compose.yaml.
@@ -91,6 +110,58 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   order:
     search-mode: ${ORDER_SEARCH_MODE:n_plus_one}
+  resilience:
+    circuit-breaker:
+      # Ngắt mạch cho Redis product cache: Redis chậm hoặc chết thì bỏ qua Redis và rơi thẳng về DB.
+      product-cache:
+        enabled: ${PRODUCT_CACHE_CB_ENABLED:true}
+        sliding-window-size: ${PRODUCT_CACHE_CB_WINDOW_SIZE:10}
+        minimum-number-of-calls: ${PRODUCT_CACHE_CB_MIN_CALLS:5}
+        failure-rate-threshold: ${PRODUCT_CACHE_CB_FAILURE_RATE:50}
+        slow-call-rate-threshold: ${PRODUCT_CACHE_CB_SLOW_CALL_RATE:50}
+        slow-call-duration-threshold: ${PRODUCT_CACHE_CB_SLOW_CALL_THRESHOLD:200ms}
+        wait-duration-in-open-state: ${PRODUCT_CACHE_CB_WAIT_OPEN:15s}
+        permitted-number-of-calls-in-half-open-state: ${PRODUCT_CACHE_CB_HALF_OPEN_CALLS:3}
+      # Ngắt mạch cho Database: khi DB gián đoạn thì fail-fast 503 + Retry-After thay vì nghẽn thread pool.
+      database:
+        enabled: ${DB_CB_ENABLED:true}
+        sliding-window-size: ${DB_CB_WINDOW_SIZE:10}
+        minimum-number-of-calls: ${DB_CB_MIN_CALLS:5}
+        failure-rate-threshold: ${DB_CB_FAILURE_RATE:50}
+        slow-call-rate-threshold: ${DB_CB_SLOW_CALL_RATE:80}
+        slow-call-duration-threshold: ${DB_CB_SLOW_CALL_THRESHOLD:2s}
+        wait-duration-in-open-state: ${DB_CB_WAIT_OPEN:15s}
+        permitted-number-of-calls-in-half-open-state: ${DB_CB_HALF_OPEN_CALLS:3}
+  monitoring:
+    environment: ${MONITORING_ENVIRONMENT:local}
+    prometheus:
+      # Khi PROMETHEUS_SCRAPE_TOKEN để trống và public-enabled=true, Prometheus scrape nội bộ không cần token.
+      # Khi đặt PROMETHEUS_SCRAPE_TOKEN, bắt buộc gửi Authorization: Bearer <token> (hoặc JWT ADMIN).
+      public-enabled: ${PROMETHEUS_PUBLIC_ENABLED:true}
+      scrape-token: ${PROMETHEUS_SCRAPE_TOKEN:}
+
+management:
+  health:
+    # Redis chỉ là cache-aside có Circuit Breaker fallback về DB, không làm liveness/readiness DOWN.
+    redis:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,circuitbreakers
+  endpoint:
+    health:
+      show-details: when_authorized
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 5ms,10ms,25ms,50ms,100ms,250ms,500ms,1s,2s,5s
 
 springdoc:
   swagger-ui:

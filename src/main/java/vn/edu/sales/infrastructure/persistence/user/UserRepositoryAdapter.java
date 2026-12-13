@@ -1,8 +1,10 @@
 package vn.edu.sales.infrastructure.persistence.user;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.model.User;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.util.Optional;
 import vn.edu.sales.domain.model.UserStatus;
@@ -10,41 +12,48 @@ import vn.edu.sales.domain.model.UserStatus;
 @Repository
 public class UserRepositoryAdapter implements UserRepository {
     private final SpringDataUserRepository repository;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public UserRepositoryAdapter(SpringDataUserRepository repository) {
+        this(repository, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    @Autowired
+    public UserRepositoryAdapter(SpringDataUserRepository repository, DatabaseCircuitBreakerGuard dbGuard) {
         this.repository = repository;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
     }
 
     @Override
     public User save(User user) {
-        return toDomain(repository.save(new UserJpaEntity(
+        return dbGuard.execute(() -> toDomain(repository.save(new UserJpaEntity(
                 user.id(), user.email(), user.passwordHash(), user.fullName(), user.role(), user.status(), user.tokenVersion()
-        )));
+        ))));
     }
 
     @Override
     public Optional<User> findById(Long id) {
-        return repository.findById(id).map(this::toDomain);
+        return dbGuard.execute(() -> repository.findById(id).map(this::toDomain));
     }
 
     @Override
     public Optional<User> findByEmail(String email) {
-        return repository.findByEmail(email).map(this::toDomain);
+        return dbGuard.execute(() -> repository.findByEmail(email).map(this::toDomain));
     }
 
     @Override
     public boolean existsByEmail(String email) {
-        return repository.existsByEmail(email);
+        return dbGuard.execute(() -> repository.existsByEmail(email));
     }
 
     @Override
     public long count() {
-        return repository.count();
+        return dbGuard.execute(repository::count);
     }
 
     @Override
     public void updatePassword(Long id, String passwordHash) {
-        repository.updatePassword(id, passwordHash);
+        dbGuard.run(() -> repository.updatePassword(id, passwordHash));
     }
 
     @Override
