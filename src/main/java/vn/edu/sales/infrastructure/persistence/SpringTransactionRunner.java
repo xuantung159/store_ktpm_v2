@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 public class SpringTransactionRunner implements TransactionRunner {
     private final TransactionTemplate transactionTemplate;
     private final TransactionTemplate readCommittedTemplate;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public SpringTransactionRunner(TransactionTemplate transactionTemplate) {
         this(transactionTemplate, DatabaseCircuitBreakerGuard.noop());
@@ -20,6 +21,7 @@ public class SpringTransactionRunner implements TransactionRunner {
     @Autowired
     public SpringTransactionRunner(TransactionTemplate transactionTemplate, DatabaseCircuitBreakerGuard dbGuard) {
         this.transactionTemplate = transactionTemplate;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
         this.readCommittedTemplate = new TransactionTemplate(transactionTemplate.getTransactionManager());
         this.readCommittedTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
