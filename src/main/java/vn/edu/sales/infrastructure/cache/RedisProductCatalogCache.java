@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import vn.edu.sales.application.port.out.ProductCatalogCache;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.domain.model.Product;
+import vn.edu.sales.domain.model.ProductChange;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -20,6 +21,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -37,29 +39,43 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
     private final String prefix;
     private final Duration detailTtl;
     private final Duration listTtl;
+    private final CacheInvalidationMode mode;
     private final CircuitBreaker circuitBreaker;
     private final MeterRegistry meterRegistry;
 
     public RedisProductCatalogCache(StringRedisTemplate redis, ObjectMapper json, String prefix,
                                     Duration detailTtl, Duration listTtl) {
-        this(redis, json, prefix, detailTtl, listTtl, null, null);
+        this(redis, json, prefix, detailTtl, listTtl, CacheInvalidationMode.FULL, null, null);
+    }
+
+    public RedisProductCatalogCache(StringRedisTemplate redis, ObjectMapper json, String prefix,
+                                    Duration detailTtl, Duration listTtl, CacheInvalidationMode mode) {
+        this(redis, json, prefix, detailTtl, listTtl, mode, null, null);
     }
 
     public RedisProductCatalogCache(StringRedisTemplate redis, ObjectMapper json, String prefix,
                                     Duration detailTtl, Duration listTtl, CircuitBreaker circuitBreaker) {
-        this(redis, json, prefix, detailTtl, listTtl, circuitBreaker, null);
+        this(redis, json, prefix, detailTtl, listTtl, CacheInvalidationMode.FULL, circuitBreaker, null);
     }
 
     public RedisProductCatalogCache(StringRedisTemplate redis, ObjectMapper json, String prefix,
                                     Duration detailTtl, Duration listTtl, CircuitBreaker circuitBreaker,
                                     MeterRegistry meterRegistry) {
+        this(redis, json, prefix, detailTtl, listTtl, CacheInvalidationMode.FULL, circuitBreaker, meterRegistry);
+    }
+
+    public RedisProductCatalogCache(StringRedisTemplate redis, ObjectMapper json, String prefix,
+                                    Duration detailTtl, Duration listTtl, CacheInvalidationMode mode,
+                                    CircuitBreaker circuitBreaker, MeterRegistry meterRegistry) {
         this.redis = Objects.requireNonNull(redis);
         this.json = Objects.requireNonNull(json);
         this.prefix = prefix == null || prefix.isBlank() ? "store" : prefix.trim();
         this.detailTtl = requirePositive(detailTtl, "detailTtl");
         this.listTtl = requirePositive(listTtl, "listTtl");
+        this.mode = Objects.requireNonNull(mode, "mode");
         this.circuitBreaker = circuitBreaker;
         this.meterRegistry = meterRegistry;
+        log.info("Redis product cache: invalidation-mode={}", this.mode.name().toLowerCase(Locale.ROOT));
     }
 
     @Override
@@ -106,25 +122,36 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
 
     @Override
     public void evictProducts(Collection<Long> productIds) {
-        List<Long> ids = productIds == null ? List.of() : productIds.stream().filter(Objects::nonNull).distinct().toList();
+        scheduleEviction(distinctIds(productIds), true);
+    }
+
+    @Override
+    public void onProductsChanged(Map<Long, ProductChange> changes) {
+        if (changes == null || changes.isEmpty()) return;
+        boolean invalidateList = mode == CacheInvalidationMode.FULL
+                || changes.values().stream().filter(Objects::nonNull).anyMatch(ProductChange::invalidatesList);
+        scheduleEviction(distinctIds(changes.keySet()), invalidateList);
+    }
+
+    private void scheduleEviction(List<Long> ids, boolean invalidateList) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             // Chỉ xóa sau khi commit, không chạm Redis khi transaction còn giữ khóa dòng.
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    evictNow(ids);
+                    evictNow(ids, invalidateList);
                 }
             });
         } else {
-            evictNow(ids);
+            evictNow(ids, invalidateList);
         }
     }
 
-    private void evictNow(List<Long> ids) {
+    private void evictNow(List<Long> ids, boolean invalidateList) {
         try {
             Supplier<Void> operation = () -> {
                 if (!ids.isEmpty()) redis.delete(ids.stream().map(this::productKey).toList());
-                redis.opsForValue().increment(generationKey());
+                if (invalidateList) redis.opsForValue().increment(generationKey());
                 return null;
             };
             if (circuitBreaker == null) {
@@ -140,6 +167,10 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
             warn("xóa cache", e);
             recordCacheEviction("error");
         }
+    }
+
+    private static List<Long> distinctIds(Collection<Long> productIds) {
+        return productIds == null ? List.of() : productIds.stream().filter(Objects::nonNull).distinct().toList();
     }
 
     private <T> Optional<T> read(String key, Class<T> type, String cacheName) {
@@ -197,6 +228,10 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
         }
     }
 
+    CacheInvalidationMode mode() {
+        return mode;
+    }
+
     String productKey(Long id) {
         return prefix + ":product:" + id;
     }
@@ -207,7 +242,6 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
 
     String pageKey(long generation, String query, int page, int size) {
         String normalized = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        // Base64 URL-safe để từ khóa người dùng không phá cấu trúc khóa (dấu ':' , khoảng trắng, unicode).
         String encoded = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(normalized.getBytes(StandardCharsets.UTF_8));
         return prefix + ":list:" + generation + ":" + page + ":" + size + ":" + encoded;

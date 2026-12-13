@@ -1,12 +1,14 @@
 package vn.edu.sales.application.port.out;
 
 import vn.edu.sales.domain.model.Product;
+import vn.edu.sales.domain.model.ProductChange;
 
 import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * Cache đọc cho danh mục sản phẩm công khai (danh sách/tìm kiếm và chi tiết).
+ * Read cache for the public product catalog (list/search and details).
  */
 public interface ProductCatalogCache {
 
@@ -21,11 +23,15 @@ public interface ProductCatalogCache {
     void putPage(long generation, String query, int page, int size, ProductPage value);
 
     /**
-     * Xóa chi tiết các sản phẩm và vô hiệu toàn bộ cache danh sách.
+     * Evict product details and invalidate the entire list cache.
      */
     void evictProducts(Collection<Long> productIds);
 
-    /** Dùng khi cache bị tắt hoặc trong unit test. */
+    default void onProductsChanged(Map<Long, ProductChange> changes) {
+        evictProducts(changes.keySet());
+    }
+
+    /** Used when caching is disabled or in unit tests. */
     ProductCatalogCache NONE = new ProductCatalogCache() {
         @Override public Optional<Product> getProduct(Long id) { return Optional.empty(); }
         @Override public void putProduct(Product product) { }

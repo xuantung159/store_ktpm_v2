@@ -10,6 +10,7 @@ import vn.edu.sales.application.services.AuthService;
 import vn.edu.sales.application.services.CurrentUserService;
 import vn.edu.sales.application.services.CartService;
 import vn.edu.sales.application.services.LoginAttemptLimiter;
+import vn.edu.sales.application.services.OrderSearchMode;
 import vn.edu.sales.application.services.OrderService;
 import vn.edu.sales.application.services.PasswordChangeService;
 import vn.edu.sales.application.services.ReservationService;
@@ -44,10 +45,12 @@ public class ApplicationBeanConfig {
                               InventoryDeductionStrategy inventoryStrategy, ReservationStore reservationStore,
                               @Value("${app.reservation.enabled:false}") boolean reservationEnabled,
                               @Value("${app.reservation.ttl:PT15M}") Duration reservationTtl,
-                              StoreMetricsRecorder metrics) {
+                              StoreMetricsRecorder metrics,
+                              @Value("${app.order.search-mode:n_plus_one}") String orderSearchMode) {
         return new OrderService(orderRepository, productRepository, userRepository, transactionRunner,
                 inventoryStore, orderSearchStore, inventoryStrategy,
-                reservationEnabled ? reservationStore : null, reservationTtl, Clock.systemUTC(), metrics);
+                reservationEnabled ? reservationStore : null, reservationTtl, Clock.systemUTC(), metrics,
+                OrderSearchMode.parse(orderSearchMode));
     }
 
     @Bean
