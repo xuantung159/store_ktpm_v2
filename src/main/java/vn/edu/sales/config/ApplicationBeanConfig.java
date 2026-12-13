@@ -43,10 +43,11 @@ public class ApplicationBeanConfig {
                               InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
                               InventoryDeductionStrategy inventoryStrategy, ReservationStore reservationStore,
                               @Value("${app.reservation.enabled:false}") boolean reservationEnabled,
-                              @Value("${app.reservation.ttl:PT15M}") Duration reservationTtl) {
+                              @Value("${app.reservation.ttl:PT15M}") Duration reservationTtl,
+                              StoreMetricsRecorder metrics) {
         return new OrderService(orderRepository, productRepository, userRepository, transactionRunner,
                 inventoryStore, orderSearchStore, inventoryStrategy,
-                reservationEnabled ? reservationStore : null, reservationTtl, Clock.systemUTC());
+                reservationEnabled ? reservationStore : null, reservationTtl, Clock.systemUTC(), metrics);
     }
 
     @Bean
@@ -68,8 +69,8 @@ public class ApplicationBeanConfig {
 
     @Bean
     AuthService authService(UserRepository users, PasswordHasher passwords, TokenProvider tokens,
-                            LoginAttemptLimiter loginAttempts) {
-        return new AuthService(users, passwords, tokens, loginAttempts);
+                            LoginAttemptLimiter loginAttempts, StoreMetricsRecorder metrics) {
+        return new AuthService(users, passwords, tokens, loginAttempts, metrics);
     }
 
     @Bean
