@@ -6,6 +6,7 @@ import vn.edu.sales.application.port.out.InventoryStore;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.port.out.ProductPage;
+import vn.edu.sales.application.services.ProductService;
 import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.Product;
