@@ -104,9 +104,6 @@ class OrderServiceTest {
         when(users.findIdentityByEmail("locked@example.com"))
                 .thenReturn(Optional.of(new AuthIdentity(4L, "locked@example.com",
                         Role.CUSTOMER, UserStatus.LOCKED, 0)));
-        when(users.findByEmail("locked@example.com"))
-                .thenReturn(Optional.of(new User(4L, "locked@example.com", "hash",
-                        "Locked", Role.CUSTOMER, UserStatus.LOCKED, null)));
 
         assertThatThrownBy(() -> service.create("locked@example.com", "Người nhận",
                 "0901234567", "Hà Nội",
@@ -114,9 +111,6 @@ class OrderServiceTest {
                 .isInstanceOf(BusinessConflictException.class);
 
         verifyNoInteractions(products, orders, inventory);
-
-        when(users.findIdentityByEmail("locked@example.com"))
-                .thenReturn(Optional.of(new AuthIdentity(4L, "locked@example.com", Role.CUSTOMER, UserStatus.LOCKED, 0)));
     }
 
     @Test
