@@ -39,7 +39,7 @@ public class InventoryService {
             long after = (long) before.stockQuantity() + change;
             if (after < 0 || after > Integer.MAX_VALUE)
                 throw new BusinessConflictException("Tồn kho sau điều chỉnh không hợp lệ");
-            Long actorId = users.findByEmail(actorEmail.toLowerCase(Locale.ROOT))
+            Long actorId = users.findIdentityByEmail(actorEmail.toLowerCase(Locale.ROOT))
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng")).id();
             products.save(before.withStock((int) after));
             String reference = "ADJ-" + UUID.randomUUID().toString().substring(0, 18).toUpperCase(Locale.ROOT);

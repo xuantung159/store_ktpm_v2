@@ -38,6 +38,9 @@
     },
     {
       "name": "Inventory"
+    },
+    {
+      "name": "Admin users"
     }
   ],
   "security": [
@@ -46,6 +49,32 @@
     }
   ],
   "paths": {
+    "/api/admin/users/{id}/status": {
+      "patch": {
+        "tags": ["Admin users"],
+        "operationId": "changeUserStatus",
+        "summary": "Khóa hoặc mở khóa tài khoản",
+        "description": "Quyền: ADMIN. LOCKED: tài khoản không đăng nhập được và mọi JWT đã cấp bị thu hồi ngay, kể cả sau khi mở khóa. ACTIVE: cho phép đăng nhập lại (phải đăng nhập mới). Không thể đổi trạng thái tài khoản của chính mình (409). Gửi đúng trạng thái hiện tại là no-op 200.",
+        "security": [{ "bearerAuth": [] }],
+        "x-roles": ["ADMIN"],
+        "responses": {
+          "200": { "description": "Thành công.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "500": { "$ref": "#/components/responses/DatabaseError" }
+        },
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": {
+            "schema": { "$ref": "#/components/schemas/UpdateUserStatusRequest" },
+            "example": { "status": "LOCKED" } } }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -1722,6 +1751,21 @@
       }
     },
     "schemas": {
+      "UserStatus": { "type": "string", "enum": ["ACTIVE", "LOCKED"] },
+      "UpdateUserStatusRequest": {
+        "type": "object", "required": ["status"],
+        "properties": { "status": { "$ref": "#/components/schemas/UserStatus" } }
+      },
+      "AdminUserResponse": {
+        "type": "object", "required": ["id", "email", "fullName", "role", "status"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "email": { "type": "string", "format": "email" },
+          "fullName": { "type": "string" },
+          "role": { "$ref": "#/components/schemas/Role" },
+          "status": { "$ref": "#/components/schemas/UserStatus" }
+        }
+      },
       "Role": {
         "type": "string",
         "enum": [

@@ -154,7 +154,7 @@ public class ProductService {
     }
 
     private Long activeAdminId(String email) {
-        return users.findByEmail(email.toLowerCase(java.util.Locale.ROOT))
+        return users.findIdentityByEmail(email.toLowerCase(java.util.Locale.ROOT))
                 .filter(user -> user.role() == Role.ADMIN && user.status() == UserStatus.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ADMIN đang hoạt động"))
                 .id();

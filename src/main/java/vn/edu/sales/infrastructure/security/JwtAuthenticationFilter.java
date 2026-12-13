@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.exception.ServiceUnavailableException;
-import vn.edu.sales.domain.model.User;
+import vn.edu.sales.domain.model.AuthIdentity;
 import vn.edu.sales.domain.model.UserStatus;
 
 import java.io.IOException;
@@ -26,8 +26,10 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Xác thực JWT rồi đối chiếu với DB ở mỗi request, để tài khoản bị khóa, bị đổi role
- * hoặc vừa đổi mật khẩu không thể tiếp tục dùng token cũ cho tới khi token hết hạn.
+ * Verifies the JWT and checks it against the account on every request, so a locked account, a changed role
+ * or a fresh password change stops old tokens working at once instead of when they expire.
+ * The account lookup goes through {@link UserRepository#findIdentityByEmail}, which a cache may answer
+ * (AUTH_USER_CACHE_ENABLED); evictions on password change and on lock keep that cache consistent.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -57,14 +59,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (SecurityContextHolder.getContext().getAuthentication() == null
                 && authorization != null && authorization.startsWith("Bearer ")) {
             try {
-                Optional<User> user = authenticate(authorization.substring(7));
-                if (user.isPresent()) {
+                Optional<AuthIdentity> identity = authenticate(authorization.substring(7));
+                if (identity.isPresent()) {
                     var authentication = new UsernamePasswordAuthenticationToken(
-                            user.get().email(),
+                            identity.get().email(),
                             null,
-                            // Role lấy từ DB, không tin role ghi trong token.
-                            List.of(new SimpleGrantedAuthority("ROLE_" + user.get().role().name()))
+                            List.of(new SimpleGrantedAuthority("ROLE_" + identity.get().role().name()))
                     );
+                    authentication.setDetails(identity.get());
                     SecurityContextHolder.getContext().setAuthentication(authentication);
                 } else {
                     SecurityContextHolder.clearContext();
@@ -88,14 +90,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private Optional<User> authenticate(String token) {
+    private Optional<AuthIdentity> authenticate(String token) {
         JwtTokenProvider.TokenClaims claims;
         try {
             claims = jwtTokenProvider.parse(token);
         } catch (RuntimeException invalidToken) {
             return Optional.empty();
         }
-        return users.findByEmail(claims.email().toLowerCase(Locale.ROOT))
+        return users.findIdentityByEmail(claims.email().toLowerCase(Locale.ROOT))
                 .filter(user -> user.status() == UserStatus.ACTIVE)
                 .filter(user -> user.tokenVersion() == claims.tokenVersion());
     }

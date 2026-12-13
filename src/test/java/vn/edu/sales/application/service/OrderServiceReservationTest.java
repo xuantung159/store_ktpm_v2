@@ -12,6 +12,7 @@ import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.services.OrderService;
 import vn.edu.sales.application.services.PessimisticInventoryDeductionStrategy;
 import vn.edu.sales.domain.exception.BusinessConflictException;
+import vn.edu.sales.domain.model.AuthIdentity;
 import vn.edu.sales.domain.model.Order;
 import vn.edu.sales.domain.model.OrderItem;
 import vn.edu.sales.domain.model.OrderStatus;
@@ -66,10 +67,12 @@ class OrderServiceReservationTest {
         service = new OrderService(orders, products, users, transactions, inventory, searches,
                 new PessimisticInventoryDeductionStrategy(products), reservations, Duration.ofMinutes(15),
                 Clock.fixed(NOW, ZoneOffset.UTC));
-        when(users.findByEmail("customer@example.com")).thenReturn(Optional.of(
-                new User(3L, "customer@example.com", "hash", "Customer", Role.CUSTOMER, UserStatus.ACTIVE, null)));
-        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(
-                new User(4L, "admin@example.com", "hash", "Admin", Role.ADMIN, UserStatus.ACTIVE, null)));
+        User customer = new User(3L, "customer@example.com", "hash", "Customer", Role.CUSTOMER, UserStatus.ACTIVE, null);
+        User admin = new User(4L, "admin@example.com", "hash", "Admin", Role.ADMIN, UserStatus.ACTIVE, null);
+        when(users.findByEmail("customer@example.com")).thenReturn(Optional.of(customer));
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(admin));
+        when(users.findIdentityByEmail("customer@example.com")).thenReturn(Optional.of(AuthIdentity.from(customer)));
+        when(users.findIdentityByEmail("admin@example.com")).thenReturn(Optional.of(AuthIdentity.from(admin)));
         when(orders.save(any(Order.class))).thenAnswer(call -> {
             Order input = call.getArgument(0);
             return new Order(21L, input.orderCode(), input.userId(), input.recipientName(),

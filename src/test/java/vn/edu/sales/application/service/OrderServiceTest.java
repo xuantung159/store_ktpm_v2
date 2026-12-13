@@ -46,6 +46,10 @@ class OrderServiceTest {
         when(users.findByEmail("customer@example.com"))
                 .thenReturn(Optional.of(new User(3L, "customer@example.com", "hash",
                         "Customer", Role.CUSTOMER, UserStatus.ACTIVE, null)));
+        when(users.findIdentityByEmail("admin@example.com"))
+                .thenReturn(Optional.of(new AuthIdentity(4L, "admin@example.com", Role.ADMIN, UserStatus.ACTIVE, 0)));
+        when(users.findIdentityByEmail("customer@example.com"))
+                .thenReturn(Optional.of(new AuthIdentity(3L, "customer@example.com", Role.CUSTOMER, UserStatus.ACTIVE, 0)));
     }
 
     @Test
@@ -97,9 +101,9 @@ class OrderServiceTest {
 
     @Test
     void inactiveCustomerThrowsException() {
-        when(users.findByEmail("locked@example.com"))
-                .thenReturn(Optional.of(new User(4L, "locked@example.com", "hash",
-                        "Locked", Role.CUSTOMER, UserStatus.LOCKED, null)));
+        when(users.findIdentityByEmail("locked@example.com"))
+                .thenReturn(Optional.of(new AuthIdentity(4L, "locked@example.com",
+                        Role.CUSTOMER, UserStatus.LOCKED, 0)));
 
         assertThatThrownBy(() -> service.create("locked@example.com", "Người nhận",
                 "0901234567", "Hà Nội",
