@@ -92,6 +92,11 @@ public class OrderService {
     private AuthIdentity activeUser(String email) {
         AuthIdentity user = userRepository.findIdentityByEmail(email.toLowerCase(Locale.ROOT))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng"));
+
+        if (user.status() != UserStatus.ACTIVE) {
+            throw new BusinessConflictException("Tài khoản khách hàng không ở trạng thái hoạt động");
+        }
+
         return user;
     }
 

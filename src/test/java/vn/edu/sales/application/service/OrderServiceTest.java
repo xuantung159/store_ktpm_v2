@@ -101,6 +101,9 @@ class OrderServiceTest {
 
     @Test
     void inactiveCustomerThrowsException() {
+        when(users.findIdentityByEmail("locked@example.com"))
+                .thenReturn(Optional.of(new AuthIdentity(4L, "locked@example.com",
+                        Role.CUSTOMER, UserStatus.LOCKED, 0)));
         when(users.findByEmail("locked@example.com"))
                 .thenReturn(Optional.of(new User(4L, "locked@example.com", "hash",
                         "Locked", Role.CUSTOMER, UserStatus.LOCKED, null)));
