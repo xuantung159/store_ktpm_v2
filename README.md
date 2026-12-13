@@ -50,6 +50,8 @@ Backend một cửa hàng: công bố sản phẩm, đặt đơn và quản lý 
 | Truy cập dữ liệu | Spring Data JPA/Hibernate kết hợp Spring JDBC |
 | Cơ sở dữ liệu | MySql 8.4 khi chạy Docker, H2 trong bộ nhớ khi chạy mặc định. |
 | Cache | Redis 7.4 (Spring Data Redis/Lettuce) cho danh sách và chi tiết sản phẩm. |
+| Resilience | Resilience4j Circuit Breaker (`productCache` & `database`) + Spring Boot Actuator. |
+| Giám sát | Micrometer + Prometheus (9 alert rules, Redis Exporter) + Grafana (dashboard auto-provisioned). |
 | Build | Maven Wrapper |
 | Đóng gói | Docker, Docker Compose |
 ## 4. Kiến trúc
@@ -68,6 +70,13 @@ Backend một cửa hàng: công bố sản phẩm, đặt đơn và quản lý 
   - Danh sách: khóa `store:list:{generation}:{page}:{size}:{q}`, TTL `PRODUCT_CACHE_LIST_TTL` (mặc định 1 phút).
   - Mọi ghi sản phẩm (admin sửa/xóa, điều chỉnh kho, đặt/hủy đơn) đi qua `ProductRepository.save/saveAll`, nơi xóa khóa chi tiết và tăng `store:list:generation`; trong transaction thì xóa ngay và xóa lại sau commit.
   - Redis lỗi/chết thì API vẫn đọc database (chỉ log WARN). Tắt/bật bằng `PRODUCT_CACHE_ENABLED` (H2 local mặc định tắt, Docker Compose mặc định bật).
+- **Circuit Breaker (Resilience4j)**:
+  - `productCache`: bảo vệ mọi thao tác Redis (`GET`/`SET`/`DEL`/`INCR`); khi tỉ lệ lỗi hoặc lệnh chậm (`> 200ms`) vượt ngưỡng, mạch mở (`OPEN`) và bỏ qua Redis để đọc thẳng database ngay lập tức (không chờ timeout, không spam log), tự thăm dò phục hồi (`HALF_OPEN → CLOSED`). Cấu hình qua `PRODUCT_CACHE_CB_*`.
+  - `database`: bảo vệ các lời gọi JPA/JDBC và transaction; chỉ đếm lỗi hạ tầng DB (không đếm lỗi nghiệp vụ 4xx hoặc trùng khóa/xung đột lock). Khi mạch mở, hệ thống fail-fast `503 SERVICE_UNAVAILABLE` kèm header `Retry-After`. Cấu hình qua `DB_CB_*`.
+  - Giám sát qua Spring Boot Actuator: `GET /actuator/health` (public) và `GET /actuator/circuitbreakers` (chỉ `ADMIN`). Xem bảng so sánh thực nghiệm tại [performance/CIRCUIT_BREAKER_REPORT.md](performance/CIRCUIT_BREAKER_REPORT.md).
+- **Giám sát hệ thống (Prometheus + Grafana)**:
+  - Xuất metrics chuẩn Prometheus tại `GET /actuator/prometheus` (HTTP RED & histogram `p50/p95/p99`, Resilience4j Circuit Breaker, Redis Cache hit/miss/eviction, chỉ số nghiệp vụ đơn hàng/doanh thu/đăng nhập, HikariCP, JVM). Hỗ trợ bảo vệ bằng `PROMETHEUS_SCRAPE_TOKEN` (xác thực trong bộ nhớ, không phụ thuộc DB nên vẫn scrape được khi Database sập).
+  - Stack Docker Compose tích hợp sẵn `prometheus` (`:9090`, gồm 9 luật cảnh báo trong [monitoring/prometheus/alert_rules.yml](monitoring/prometheus/alert_rules.yml)), `redis-exporter` và `grafana` (`:3000`, tự động nạp dashboard [single-store-overview.json](monitoring/grafana/dashboards/single-store-overview.json)). Xem báo cáo kiểm chứng tại [performance/MONITORING_REPORT.md](performance/MONITORING_REPORT.md).
 
 ## 5. Sơ dồ ER
 ![Sơ đồ kiến trúc](images/ER.png)
@@ -161,8 +170,8 @@ docker compose up --build -d --wait --wait-timeout 240
 docker compose ps
 ```
 
-Mặc định API `18081`, MySQL host `3309`, Redis host `6380`; đổi `API_HOST_PORT`/`MYSQL_HOST_PORT`/`REDIS_HOST_PORT`
-nếu cổng bận rồi thay URL tương ứng. Mở [Swagger Docker](http://localhost:18081/swagger-ui.html).
+Mặc định API `18081`, MySQL host `3309`, Redis host `6380`, Prometheus `9090`, Grafana `3000`; đổi `API_HOST_PORT`/`MYSQL_HOST_PORT`/`REDIS_HOST_PORT`/`PROMETHEUS_HOST_PORT`/`GRAFANA_HOST_PORT`
+nếu cổng bận rồi thay URL tương ứng. Mở [Swagger Docker](http://localhost:18081/swagger-ui.html), [Prometheus](http://localhost:9090) hoặc [Grafana](http://localhost:3000).
 ADMIN dùng tài khoản bootstrap, không dùng ADMIN seed H2. Bootstrap chỉ tạo ADMIN
 khi `users` còn trống, nên đặt trước khi đăng ký CUSTOMER. Đổi `.env` không đổi mật khẩu
 đã lưu trong database.
