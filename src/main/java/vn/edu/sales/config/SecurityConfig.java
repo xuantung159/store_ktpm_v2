@@ -19,6 +19,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import vn.edu.sales.api.system.common.ApiError;
 import vn.edu.sales.infrastructure.security.JwtAuthenticationFilter;
+import vn.edu.sales.infrastructure.ratelimit.RateLimitFilter;
 import vn.edu.sales.infrastructure.security.PrometheusScrapeTokenFilter;
 
 import java.time.Duration;
@@ -33,10 +34,6 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    /**
-     * Mặc định không cho origin nào gọi chéo (chỉ same-origin). Frontend chạy domain khác
-     * thì khai báo trong app.cors.allowed-origins, ví dụ: http://localhost:5173,https://shop.example.com
-     */
     @Bean
     CorsConfigurationSource corsConfigurationSource(
             @Value("${app.cors.allowed-origins:}") List<String> allowedOrigins) {
@@ -50,7 +47,6 @@ public class SecurityConfig {
         api.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         api.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         api.setExposedHeaders(List.of("Retry-After"));
-        // JWT gửi qua header Authorization, không dùng cookie, nên không cần credentials.
         api.setAllowCredentials(false);
         api.setMaxAge(Duration.ofHours(1));
         source.registerCorsConfiguration("/api/**", api);
@@ -59,6 +55,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter,
+                                            RateLimitFilter rateLimitFilter,
                                             ObjectMapper objectMapper,
                                             MonitoringProperties monitoringProperties,
                                             @Value("${spring.h2.console.enabled:false}") boolean h2ConsoleEnabled)
@@ -106,6 +103,7 @@ public class SecurityConfig {
                             .anyRequest().authenticated();
                 })
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(rateLimitFilter, JwtAuthenticationFilter.class)
                 .addFilterBefore(new PrometheusScrapeTokenFilter(scrapeToken), JwtAuthenticationFilter.class)
                 .build();
     }
