@@ -1002,6 +1002,9 @@
         "x-roles": [
           "CUSTOMER"
         ],
+        "parameters": [
+                  { "$ref": "#/components/parameters/IdempotencyKey" }
+                ],
         "responses": {
           "201": {
             "description": "Đã tạo.",
@@ -1027,6 +1030,14 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "description": "Idempotency-Key đã được dùng với nội dung request khác (422).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/DatabaseError"
@@ -1055,6 +1066,9 @@
           "Orders"
         ],
         "operationId": "createOrder",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
         "summary": "Đặt đơn trực tiếp",
         "description": "Quyền: CUSTOMER. Thay productId bằng ID thực. Lấy giá từ database, lưu snapshot tên/giá; lưu đơn PENDING, trừ kho và ghi SALE cùng transaction. Không có idempotency key.",
         "security": [
@@ -1090,6 +1104,14 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "description": "Idempotency-Key đã được dùng với nội dung request khác (422).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/DatabaseError"
@@ -1354,6 +1376,28 @@
         ]
       }
     },
+    "/api/orders/{id}/mock-pay": {
+      "post": {
+        "tags": ["Orders"],
+        "operationId": "mockPayMyOrder",
+        "summary": "Thanh toán giả lập đơn PENDING_PAYMENT",
+        "description": "Quyền: CUSTOMER. Chỉ khi RESERVATION_ENABLED=true và đơn đang PENDING_PAYMENT còn giữ chỗ hiệu lực: chuyển đơn sang CONFIRMED. Giữ chỗ đã hết hạn, đơn đã hủy/hết hạn/đã thanh toán hoặc tính năng tắt trả 409.",
+        "security": [{ "bearerAuth": [] }],
+        "x-roles": ["CUSTOMER"],
+        "responses": {
+          "200": { "description": "Thành công.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "500": { "$ref": "#/components/responses/DatabaseError" }
+        },
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }
+        ]
+      }
+    },
     "/api/admin/orders": {
       "get": {
         "tags": [
@@ -1602,6 +1646,13 @@
       }
     },
     "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "maxLength": 128 },
+        "description": "Tùy chọn. Chỉ có tác dụng khi IDEMPOTENCY_ENABLED=true: gửi lại cùng khóa và cùng nội dung sẽ nhận đúng response cũ, không tạo đơn mới. Tối đa 128 ký tự."
+      },
       "Page": {
         "name": "page",
         "in": "query",
@@ -1671,11 +1722,13 @@
       "OrderStatus": {
         "type": "string",
         "enum": [
-          "PENDING",
-          "CONFIRMED",
-          "SHIPPING",
-          "COMPLETED",
-          "CANCELLED"
+          "PENDING", 
+          "PENDING_PAYMENT", 
+          "CONFIRMED", 
+          "SHIPPING", 
+          "COMPLETED", 
+          "CANCELLED", 
+          "EXPIRED"
         ]
       },
       "RegisterRequest": {
