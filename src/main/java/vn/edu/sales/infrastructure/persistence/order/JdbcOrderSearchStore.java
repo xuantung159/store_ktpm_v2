@@ -1,9 +1,11 @@
 package vn.edu.sales.infrastructure.persistence.order;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.OrderSearchStore;
 import vn.edu.sales.domain.model.OrderStatus;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.util.List;
 
@@ -12,8 +14,17 @@ public class JdbcOrderSearchStore implements OrderSearchStore {
     private static final String FILTER = " FROM orders WHERE (? IS NULL OR user_id=?) " +
             "AND (? IS NULL OR status=?) AND (? = '' OR order_code LIKE ?)";
     private final JdbcTemplate jdbc;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
-    public JdbcOrderSearchStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public JdbcOrderSearchStore(JdbcTemplate jdbc) {
+        this(jdbc, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    @Autowired
+    public JdbcOrderSearchStore(JdbcTemplate jdbc, DatabaseCircuitBreakerGuard dbGuard) {
+        this.jdbc = jdbc;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
+    }
 
     @Override
     public Result search(Long customerUserId, OrderStatus status, String code, int page, int size) {
@@ -24,10 +35,12 @@ public class JdbcOrderSearchStore implements OrderSearchStore {
         String state = status == null ? null : status.name();
         String pattern = "%" + query + "%";
         Object[] filters = {customerUserId, customerUserId, state, state, query, pattern};
-        Long total = jdbc.queryForObject("SELECT COUNT(*)" + FILTER, Long.class, filters);
-        List<Long> ids = jdbc.query("SELECT id" + FILTER + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
-                (rs, row) -> rs.getLong(1), customerUserId, customerUserId, state, state, query, pattern,
-                size, (long) page * size);
-        return new Result(ids, total == null ? 0 : total);
+        return dbGuard.execute(() -> {
+            Long total = jdbc.queryForObject("SELECT COUNT(*)" + FILTER, Long.class, filters);
+            List<Long> ids = jdbc.query("SELECT id" + FILTER + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+                    (rs, row) -> rs.getLong(1), customerUserId, customerUserId, state, state, query, pattern,
+                    size, (long) page * size);
+            return new Result(ids, total == null ? 0 : total);
+        });
     }
 }

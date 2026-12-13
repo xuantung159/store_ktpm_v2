@@ -1,11 +1,13 @@
 package vn.edu.sales.infrastructure.persistence.order;
 
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.OrderRepository;
 import vn.edu.sales.domain.model.Order;
 import vn.edu.sales.domain.model.OrderItem;
 import vn.edu.sales.domain.model.OrderStatus;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.util.List;
 import java.util.Optional;
@@ -14,40 +16,53 @@ import java.util.Optional;
 public class OrderRepositoryAdapter implements OrderRepository {
     private final SpringDataOrderRepository repository;
     private final EntityManager entityManager;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public OrderRepositoryAdapter(SpringDataOrderRepository repository, EntityManager entityManager) {
+        this(repository, entityManager, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    @Autowired
+    public OrderRepositoryAdapter(SpringDataOrderRepository repository, EntityManager entityManager,
+                                  DatabaseCircuitBreakerGuard dbGuard) {
         this.repository = repository;
         this.entityManager = entityManager;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
     }
 
     @Override
     public Order save(Order order) {
-        OrderJpaEntity saved = repository.saveAndFlush(toEntity(order));
-        entityManager.refresh(saved);
-        return toDomain(saved);
+        return dbGuard.execute(() -> {
+            OrderJpaEntity saved = repository.saveAndFlush(toEntity(order));
+            entityManager.refresh(saved);
+            return toDomain(saved);
+        });
     }
 
     @Override
     public Optional<Order> findById(Long id) {
-        return repository.findWithItemsById(id).map(this::toDomain);
+        return dbGuard.execute(() -> repository.findWithItemsById(id).map(this::toDomain));
     }
 
     @Override
     public Optional<Order> findByIdForUpdate(Long id) {
-        return repository.findByIdForUpdate(id).map(this::toDomain);
+        return dbGuard.execute(() -> repository.findByIdForUpdate(id).map(this::toDomain));
     }
 
     @Override
     public List<Order> findAllByUserId(Long userId) {
-        return repository.findAllByUserIdOrderByCreatedAtDesc(userId).stream().map(this::toDomain).toList();
+        return dbGuard.execute(() -> repository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(this::toDomain).toList());
     }
 
     @Override
     public List<Order> findAll(OrderStatus status) {
-        List<OrderJpaEntity> entities = status == null
-                ? repository.findAllByOrderByCreatedAtDesc()
-                : repository.findAllByStatusOrderByCreatedAtDesc(status);
-        return entities.stream().map(this::toDomain).toList();
+        return dbGuard.execute(() -> {
+            List<OrderJpaEntity> entities = status == null
+                    ? repository.findAllByOrderByCreatedAtDesc()
+                    : repository.findAllByStatusOrderByCreatedAtDesc(status);
+            return entities.stream().map(this::toDomain).toList();
+        });
     }
 
     private OrderJpaEntity toEntity(Order order) {

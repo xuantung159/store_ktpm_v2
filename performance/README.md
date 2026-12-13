@@ -1,65 +1,71 @@
-# Kaggle CPU — baseline của repository nhóm
+# Kaggle CPU Load Test — Phase 2 (Large Dataset + Redis + Circuit Breaker + Prometheus)
 
-Đã có [báo cáo nghiệm thu](REPORT.md) và [minh chứng Kaggle 21/10/2026](results/20261021T023505Z)
-cho commit `941ec24`. Đã đối chiếu ZIP/metadata/CSV/HTML/log. Không copy CSV/report
-của sales-service hay single-store-service rồi đổi tên: kết quả phải đúng commit store_ktpm.
-Bộ runner/workload/report được tái sử dụng và điều chỉnh từ performance của
-sales-service: database single_store_team, sáu bảng, Flyway V1/V2, JAR single-store,
-API sản phẩm/đơn và admin bootstrap của repository nhóm.
+Thư mục này chứa bộ kiểm thử tải tái lập trên Kaggle CPU cho `store_ktpm_v2` (đã cập nhật đầy đủ cho Phase 2: Flyway V1–V3, Redis Product Cache, Resilience4j Circuit Breaker, Micrometer/Prometheus metrics và dữ liệu quy mô lớn).
 
-## Thực hiện
+- Minh chứng Phase 1 (baseline commit `941ec24`): [REPORT.md](REPORT.md) và [results/20261021T023505Z](results/20261021T023505Z).
+- Báo cáo cập nhật & tối ưu Phase 2 (kèm đo thực nghiệm cục bộ trên dữ liệu lớn): [KAGGLE_LOAD_TEST_V2_REPORT.md](KAGGLE_LOAD_TEST_V2_REPORT.md).
 
-1. Chạy Maven verify và CI trước. Commit/push hoặc merge phiên bản cần đo, kiểm
-   tra commit đó có performance/kaggle_run.py. Không benchmark code chưa commit.
-2. Tạo Kaggle Python Notebook, Accelerator=None (CPU), bật Internet. Import
-   `kaggle_load_test.ipynb`. Nhập SHA commit của phiên bản cần đo ở cell đầu.
-3. Chạy clone/checkout, rồi runner. Để chạy đủ bốn pha, không đặt LOAD_SMOKE_ONLY.
-   Nếu chỉ thử khả thi, đặt LOAD_SMOKE_ONLY=1; sau đó dùng session Kaggle mới cho
-   lượt đo đầy đủ. Không chạy lại runner trên schema đã có dữ liệu.
-4. Cài MySQL 8, Java 21 và Locust có thể mất vài phút. Nếu apt/pip/Internet bị
-   chặn, giữ log lỗi; không đổi sang H2 rồi tuyên bố đã đo MySQL.
-5. Tải ZIP ở `/kaggle/working/single_store_load_results.zip` từ Output.
-   Review metadata, REPORT.md, summary.csv, *_stats.csv, *_failures.csv,
-   *_exceptions.csv, *_stats_history.csv, *_report.html và api.log.
+## Những cải tiến chính ở Phase 2
 
-Runner chỉ cho chạy Linux/root trong /kaggle/working; MySQL/API nằm trong chính
-session đó, không kết nối MySQL trên máy cá nhân. Không cần Docker trong Kaggle.
-MySQL dùng schema mới; Flyway tạo V1/V2 và Hibernate validate. Credential ngẫu
-nhiên chỉ dùng trong phiên; không xuất fixture có JWT/password vào minh chứng.
-Runner build JAR với test skip để không trộn thời gian JUnit vào phép đo;
-đây KHÔNG phải bằng chứng các test Java đã pass.
+1. **Tương thích hoàn toàn với kiến trúc Phase 2**:
+   - Tự động kiểm tra toàn bộ migration Flyway từ `src/main/resources/db/migration/V*__*.sql` (`V1`, `V2`, `V3` thay vì hardcode `1,2`).
+   - Tự động cài đặt & khởi chạy **Redis Server** (`maxmemory 512mb`, `allkeys-lru`, tắt RDB snapshot) song song với **MySQL 8** (tinh chỉnh `innodb_buffer_pool_size=2G`, `max_connections=300`) và **JVM G1GC + HikariCP** (`max=40`, Tomcat `200` threads).
+   - Cập nhật repo URL notebook sang `https://github.com/xuantung159/store_ktpm_v2.git`.
+2. **Dữ liệu quy mô lớn (Bulk SQL Seeding — `kaggle_dataset.py`)**:
+   - Sinh dữ liệu thương mại điện tử tiếng Việt xác định (deterministic) và nạp theo batch 1.000 dòng trong 1 transaction — toàn vẹn sổ cái tồn kho (`products.stock_quantity == SUM(inventory_movements.quantity_change)`).
+   - Các mức quy mô (`LOAD_DATASET_SCALE`):
 
-## Kịch bản
+| Preset | Sản phẩm (`ACTIVE`/`INACTIVE`) | Users lịch sử | Đơn hàng lịch sử | Tổng số dòng (ước tính) |
+|---|---:|---:|---:|---:|
+| `small` | 1,000 | 200 | 2,000 | ~11,000 |
+| `medium` | 10,000 | 1,000 | 15,000 | ~96,000 |
+| `large` *(mặc định)* | **20,000** | **2,000** | **30,000** | **~192,000** |
+| `xlarge` | **50,000** | **5,000** | **75,000** | **~480,000** |
 
-| Pha | Người dùng ảo | Thời gian |
-|---|---:|---:|
-| smoke | 5 | 60 giây |
-| baseline | 10 | 120 giây |
-| main | 30 | 300 giây |
-| high | 60 | 300 giây, không tiếp tục khi main lỗi |
+3. **Workload thực tế hơn & tối ưu tốc độ sinh tải (`locustfile.py`)**:
+   - Dùng `FastHttpUser` (giảm ~5x chi phí CPU so với `HttpUser`), kết hợp khởi động song song JWT (`ThreadPoolExecutor`) và pha **warm-up 15 giây** để loại nhiễu JIT/cold-start.
+   - Hỗ trợ đồng thời `LOAD_WORKLOAD=phase2` (mặc định) và `LOAD_WORKLOAD=phase1` (đối chiếu ngang với Phase 1):
+     - `38%` `GET /api/products` (đa trang: 80% trang đầu 0–4, 20% trang sâu 5–25)
+     - `22%` `GET /api/products/{id}` (phân phối Pareto 80/20: 80% top-30 hot catalog, 20% long-tail)
+     - `15%` `GET /api/products/search?q=...` (Pareto 80/20 từ khóa tiếng Việt, thương hiệu, SKU, zero-hit)
+     - `10%` `GET /api/orders/me` (xác thực JWT + kiểm tra `token_version`)
+     - `7%` `POST /api/auth/login` (BCrypt)
+     - `3%` `POST /api/orders` (gồm tỉ lệ `LOAD_HOTSPOT_RATIO=0.15` tranh chấp trên nhóm SKU bán chạy)
+     - `3%` `PUT /api/cart/items/{id}` → `POST /api/cart/checkout`
+     - `2%` `GET /api/orders/me/search?status=PENDING`
+4. **Hồ sơ tải đa mức & đối chiếu A/B Redis Cache**:
 
-Mỗi user đợi ngẫu nhiên 1–3 giây giữa tác vụ, tăng tải 5 user/giây.
-Trọng số: 60% danh sách sản phẩm, 15% detail, 10% login, 10% đơn của tôi, 5% tạo đơn.
-Chuẩn bị tài khoản/sản phẩm riêng trước từng pha, không tính request chuẩn bị.
-Không dùng tải ghi liên tục không nghỉ để suy ra kết quả tương đương kịch bản này.
+| Profile (`LOAD_PROFILE`) | Các pha (Users × Giây) | Mục đích |
+|---|---|---|
+| `phase2` *(mặc định)* | `smoke` 10×60s → `baseline` 30×120s → `main` 60×240s → `high` 120×240s → `stress` 200×180s | Đo đầy đủ tới vùng tải cao/bão hòa |
+| `quick` | `smoke` 10×30s → `baseline` 30×60s → `main` 60×120s → `high` 120×120s | Chạy nhanh trong 6 phút |
+| `phase1` | `smoke` 5×60s → `baseline` 10×120s → `main` 30×300s → `high` 60×300s | Tái lập đúng lịch Phase 1 |
+| `soak` | `smoke` 10×60s → `soak` 60×900s | Kiểm thử ổn định dài hạn (memory/pool leak) |
 
-## Giới hạn và tiêu chí nghiệm thu
+   - Đặt `LOAD_COMPARE_CACHE=1` để tự động chạy thêm pha `cache_off_main` (`PRODUCT_CACHE_ENABLED=false`) trên **cùng tập dữ liệu lớn** và xuất bảng đối chiếu A/B ngay trong `REPORT.md`.
+5. **Thu thập Prometheus, Tài nguyên & Kiểm toán toàn vẹn DB**:
+   - Scrape `/actuator/prometheus` trước và sau mỗi pha để tính Redis Cache Hit%, số lượt Eviction, trạng thái Circuit Breaker (`productCache`, `database`), HikariCP và JVM Heap.
+   - Ghi nhận Peak RSS MB và CPU% của tiến trình Java API, MySQL, Redis qua `/proc`.
+   - Cuối bài đo tự động kiểm toán SQL: không sản phẩm âm kho, 100% `inventory_movements` khớp `stock_after = stock_before + quantity_change`, và khớp tổng sổ cái `products.stock_quantity`.
 
-- API, MySQL và Locust chia sẻ CPU/RAM Kaggle, gọi localhost, không đo mạng WAN.
-- Mỗi user có sản phẩm riêng: đây là workload tổng hợp, không đo hotspot nhiều
-  người tranh cùng SKU; kiểm thử cạnh tranh riêng không thay cho bài tải này.
-- Dữ liệu tăng giữa các pha; so sánh RPS/p95/p99 chịu ảnh hưởng warm-up và DB lớn dần.
-- Chưa có SLO chính thức; không suy ra đáp ứng production chỉ từ 0 failed request.
-- Báo cáo sinh kết luận số học từ CSV và quét mẫu log. Đọc log/HTML thực tế trước
-  nghiệm thu; 0 dòng ERROR theo regex không chứng minh tuyệt đối không có lỗi.
-- Muốn tuyên bố chạy đủ bốn pha, phải có đủ bốn dòng và log/CSV tương ứng.
+## Cách chạy trên Kaggle
 
-## Kiểm tra offline
+1. Tạo Kaggle Python Notebook mới (`Accelerator = None`, `Internet = On`).
+2. Import `performance/kaggle_load_test.ipynb`.
+3. Ở cell 1 nhập commit SHA (hoặc tên nhánh) cần đo.
+4. Ở cell 2 chỉnh `LOAD_PROFILE`, `LOAD_DATASET_SCALE`, `LOAD_COMPARE_CACHE` nếu muốn rồi chạy tuần tự 3 cell.
+5. Tải file nén `/kaggle/working/single_store_load_results.zip` từ tab Output.
 
-```powershell
-python -m unittest performance.test_report
+## Kiểm tra offline & benchmark cục bộ
+
+```bash
+# Chạy bộ unit test cho dataset seeder, Prometheus parser và report generator
+python3 -m unittest performance.test_report
+
+# Chạy benchmark cục bộ trên file JAR thật với dữ liệu lớn (không cần Kaggle/Docker)
+bash mvnw -B -o -DskipTests package
+python3 performance/kaggle_local_benchmark.py \
+  --jar target/single-store-service-0.0.1-SNAPSHOT.jar \
+  --scale medium \
+  --output-json performance/results/kaggle_v2_benchmark.json
 ```
-
-Đây chỉ là test converter với fixture, không phát sinh số liệu hiệu năng thật.
-Locust CSV: https://docs.locust.io/en/2.32.1/retrieving-stats.html.
-Kaggle notebook: https://www.kaggle.com/docs/notebooks.

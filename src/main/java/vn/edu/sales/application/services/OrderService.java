@@ -104,6 +104,8 @@ public class OrderService {
             }
             return saved;
         });
+        metrics.recordOrderCreated(created.totalAmount());
+        return created;
     }
 
     public OrderPage searchMine(String email, OrderStatus status, String code, int page, int size) {
@@ -149,15 +151,21 @@ public class OrderService {
     }
 
     public Order cancelMine(String customerEmail, Long id) {
-        return transactionRunner.execute(() -> {
+        OrderStatus[] previousStatus = new OrderStatus[1];
+        Order updated = transactionRunner.execute(() -> {
             User user = activeUser(customerEmail);
             Order order = orderRepository.findByIdForUpdate(id)
                     .filter(found -> found.userId().equals(user.id()))
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
             if (order.status() != OrderStatus.PENDING && order.status() != OrderStatus.PENDING_PAYMENT)
                 throw new BusinessConflictException("Khách hàng chỉ được hủy đơn đang PENDING");
+            previousStatus[0] = order.status();
             return changeStatusLocked(order, OrderStatus.CANCELLED, user.id());
         });
+        if (previousStatus[0] != null && previousStatus[0] != updated.status()) {
+            metrics.recordOrderStatusChanged(previousStatus[0], updated.status());
+        }
+        return updated;
     }
 
     public OrderPage searchAll(OrderStatus status, String code, int page, int size) {
@@ -173,8 +181,13 @@ public class OrderService {
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ADMIN đang hoạt động"));
             Order order = orderRepository.findByIdForUpdate(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
+            previousStatus[0] = order.status();
             return changeStatusLocked(order, nextStatus, actor.id());
         });
+        if (previousStatus[0] != null && previousStatus[0] != updated.status()) {
+            metrics.recordOrderStatusChanged(previousStatus[0], updated.status());
+        }
+        return updated;
     }
 
     private Order changeStatusLocked(Order order, OrderStatus nextStatus, Long actorUserId) {

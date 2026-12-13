@@ -68,8 +68,8 @@ public class ApplicationBeanConfig {
 
     @Bean
     AuthService authService(UserRepository users, PasswordHasher passwords, TokenProvider tokens,
-                            LoginAttemptLimiter loginAttempts) {
-        return new AuthService(users, passwords, tokens, loginAttempts);
+                            LoginAttemptLimiter loginAttempts, StoreMetricsRecorder metrics) {
+        return new AuthService(users, passwords, tokens, loginAttempts, metrics);
     }
 
     @Bean

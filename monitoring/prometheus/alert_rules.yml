@@ -1,0 +1,114 @@
+groups:
+  - name: single-store-availability
+    rules:
+      - alert: SingleStoreApiDown
+        expr: up{job="single-store-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: single-store-service
+        annotations:
+          summary: "Single Store API không phản hồi Prometheus scrape"
+          description: "Target {{ $labels.instance }} ở trạng thái DOWN hơn 30 giây."
+
+      - alert: HighHttp5xxErrorRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{application="single-store-service",uri!~"/actuator.*",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{application="single-store-service",uri!~"/actuator.*"}[5m])), 1e-9)
+          ) * 100 > 5
+          and
+          sum(rate(http_server_requests_seconds_count{application="single-store-service",uri!~"/actuator.*"}[5m])) > 0.1
+        for: 1m
+        labels:
+          severity: critical
+          service: single-store-service
+        annotations:
+          summary: "Tỉ lệ lỗi HTTP 5xx vượt 5%"
+          description: "Tỉ lệ phản hồi 5xx hiện tại là {{ printf \"%.2f\" $value }}% trong 5 phút gần nhất."
+
+      - alert: HighHttpLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_server_requests_seconds_bucket{application="single-store-service",uri!~"/actuator.*"}[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: single-store-service
+        annotations:
+          summary: "Độ trễ HTTP p95 vượt 500ms"
+          description: "Độ trễ p95 của API đạt {{ printf \"%.3f\" $value }}s trong 2 phút liên tiếp."
+
+  - name: single-store-resilience
+    rules:
+      - alert: DatabaseCircuitBreakerOpen
+        expr: max(resilience4j_circuitbreaker_state{application="single-store-service",name="database",state="open"}) == 1
+        for: 15s
+        labels:
+          severity: critical
+          service: single-store-service
+          breaker: database
+        annotations:
+          summary: "Circuit Breaker [database] đang ở trạng thái OPEN"
+          description: "Hệ thống đang fail-fast 503 SERVICE_UNAVAILABLE do lỗi hạ tầng cơ sở dữ liệu."
+
+      - alert: ProductCacheCircuitBreakerOpen
+        expr: max(resilience4j_circuitbreaker_state{application="single-store-service",name="productCache",state="open"}) == 1
+        for: 30s
+        labels:
+          severity: warning
+          service: single-store-service
+          breaker: productCache
+        annotations:
+          summary: "Circuit Breaker [productCache] đang ở trạng thái OPEN"
+          description: "Redis cache đang bị bỏ qua và toàn bộ yêu cầu đọc sản phẩm đang fallback sang DB."
+
+      - alert: HighCircuitBreakerFailureRate
+        expr: max by (name) (resilience4j_circuitbreaker_failure_rate{application="single-store-service"}) >= 50
+        for: 1m
+        labels:
+          severity: warning
+          service: single-store-service
+        annotations:
+          summary: "Tỉ lệ lỗi Circuit Breaker [{{ $labels.name }}] >= 50%"
+          description: "Failure rate hiện tại của {{ $labels.name }} là {{ printf \"%.1f\" $value }}%."
+
+  - name: single-store-resources-and-security
+    rules:
+      - alert: HikariConnectionPoolPending
+        expr: max(hikaricp_connections_pending{application="single-store-service"}) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: single-store-service
+        annotations:
+          summary: "Có luồng đang chờ kết nối trong HikariCP"
+          description: "Số thread đang chờ DB connection là {{ $value }} liên tục trong 1 phút."
+
+      - alert: HighJvmHeapUsage
+        expr: |
+          (
+            sum(jvm_memory_used_bytes{application="single-store-service",area="heap"})
+            /
+            clamp_min(sum(jvm_memory_max_bytes{application="single-store-service",area="heap"}), 1)
+          ) * 100 > 85
+        for: 3m
+        labels:
+          severity: warning
+          service: single-store-service
+        annotations:
+          summary: "JVM Heap vượt 85% giới hạn"
+          description: "Mức sử dụng Heap hiện tại là {{ printf \"%.1f\" $value }}%."
+
+      - alert: AuthFailureOrThrottleSpike
+        expr: sum(rate(store_auth_login_attempts_total{application="single-store-service",outcome=~"invalid_credentials|throttled"}[5m])) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: single-store-service
+        annotations:
+          summary: "Tăng đột biến đăng nhập thất bại / bị khóa tạm"
+          description: "Tốc độ đăng nhập thất bại/throttled đạt {{ printf \"%.2f\" $value }} req/s."

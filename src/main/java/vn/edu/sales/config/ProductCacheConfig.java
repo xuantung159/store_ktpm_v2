@@ -1,7 +1,11 @@
 package vn.edu.sales.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.lettuce.core.ClientOptions;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,10 +25,17 @@ public class ProductCacheConfig {
     @ConditionalOnProperty(name = "app.cache.products.enabled", havingValue = "true")
     ProductCatalogCache redisProductCatalogCache(
             StringRedisTemplate redis, ObjectMapper objectMapper,
+            CircuitBreakerRegistry circuitBreakerRegistry,
+            CircuitBreakerProperties circuitBreakerProperties,
+            ObjectProvider<MeterRegistry> meterRegistryProvider,
             @Value("${app.cache.products.key-prefix:store}") String prefix,
             @Value("${app.cache.products.detail-ttl:PT10M}") Duration detailTtl,
             @Value("${app.cache.products.list-ttl:PT1M}") Duration listTtl) {
-        return new RedisProductCatalogCache(redis, objectMapper, prefix, detailTtl, listTtl);
+        CircuitBreaker breaker = circuitBreakerProperties.getProductCache().isEnabled()
+                ? circuitBreakerRegistry.circuitBreaker(ResilienceConfig.PRODUCT_CACHE_BREAKER)
+                : null;
+        return new RedisProductCatalogCache(
+                redis, objectMapper, prefix, detailTtl, listTtl, breaker, meterRegistryProvider.getIfAvailable());
     }
 
     @Bean
