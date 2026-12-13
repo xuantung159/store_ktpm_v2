@@ -52,7 +52,7 @@ class OpenApiContractTest(unittest.TestCase):
                 expected[(prefix + suffix, method)] = codes.get(status.group(1), "200") if status else "200"
         actual = {(p, m): op for p, m, op in operations()}
         self.assertEqual(set(actual), set(expected))
-        self.assertEqual(len(actual), 28)
+        self.assertEqual(len(actual), 29)
         for key, status in expected.items():
             self.assertIn(status, actual[key]["responses"], key)
 

@@ -212,8 +212,8 @@ class ReportTest(unittest.TestCase):
 
 
 class DatasetAndRunnerTest(unittest.TestCase):
-    def test_expected_flyway_versions_matches_v1_v2_v3(self):
-        self.assertEqual(expected_flyway_versions(REPO), "1,2,3")
+    def test_expected_flyway_versions_matches_migrations(self):
+        self.assertEqual(expected_flyway_versions(REPO), "1,2,3,4,5,6")
 
     def test_profiles_include_phase2_and_phase1(self):
         p2 = resolve_profile("phase2")

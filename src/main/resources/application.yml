@@ -54,6 +54,24 @@ app:
       # Khóa tạm một email sau N lần đăng nhập sai trong khoảng lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}
+  idempotency:
+    # Idempotency-Key cho POST /api/orders và /api/cart/checkout (false = hành vi Pha 1)
+    enabled: ${IDEMPOTENCY_ENABLED:false}
+    ttl: ${IDEMPOTENCY_TTL:PT24H}
+    processing-timeout: ${IDEMPOTENCY_PROCESSING_TIMEOUT:PT2M}
+    cleanup-interval-ms: ${IDEMPOTENCY_CLEANUP_INTERVAL_MS:3600000}
+  reservation:
+    # Giữ chỗ tồn kho có hết hạn + mock payment (false = hành vi Pha 1)
+    enabled: ${RESERVATION_ENABLED:false}
+    ttl: ${RESERVATION_TTL:PT15M}
+    batch-size: ${RESERVATION_BATCH_SIZE:100}
+    job-interval-ms: ${RESERVATION_JOB_INTERVAL_MS:5000}
+  inventory:
+      # pessimistic (mặc định) | optimistic | atomic
+      strategy: ${INVENTORY_STRATEGY:pessimistic}
+      optimistic:
+        max-attempts: ${INVENTORY_OPTIMISTIC_MAX_ATTEMPTS:8}
+        backoff-ms: ${INVENTORY_OPTIMISTIC_BACKOFF_MS:5}
   cache:
     products:
       # Tắt mặc định (H2 local/test không cần Redis). compose.yaml bật lên.

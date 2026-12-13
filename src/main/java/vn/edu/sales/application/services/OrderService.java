@@ -6,8 +6,11 @@ import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.*;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class OrderService {
@@ -17,26 +20,59 @@ public class OrderService {
     private final TransactionRunner transactionRunner;
     private final InventoryStore inventory;
     private final OrderSearchStore orderSearchStore;
+    private final InventoryDeductionStrategy stock;
+    private final ReservationStore reservations;   // null = tính năng giữ chỗ tắt
+    private final Duration holdTtl;
+    private final Clock clock;
     private final StoreMetricsRecorder metrics;
 
+    /** Mặc định dùng pessimistic (Pha 1). */
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore) {
-        this(orderRepository, productRepository, userRepository, transactionRunner,
-                inventory, orderSearchStore, StoreMetricsRecorder.NOOP);
+        this(orderRepository, productRepository, userRepository, transactionRunner, inventory, orderSearchStore,
+                new PessimisticInventoryDeductionStrategy(productRepository));
     }
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore,
-                        StoreMetricsRecorder metrics) {
+                        InventoryDeductionStrategy stock) {
+        this(orderRepository, productRepository, userRepository, transactionRunner, inventory, orderSearchStore,
+                stock, null, null, Clock.systemUTC(), StoreMetricsRecorder.NOOP);
+    }
+
+    /** reservations != null: checkout tạo đơn PENDING_PAYMENT và giữ chỗ holdTtl. */
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        InventoryDeductionStrategy stock, ReservationStore reservations,
+                        Duration holdTtl, Clock clock) {
+        this(orderRepository, productRepository, userRepository, transactionRunner, inventory, orderSearchStore,
+                stock, reservations, holdTtl, clock, StoreMetricsRecorder.NOOP);
+    }
+
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        InventoryDeductionStrategy stock, ReservationStore reservations,
+                        Duration holdTtl, Clock clock, StoreMetricsRecorder metrics) {
+        this.reservations = reservations;
+        this.holdTtl = holdTtl;
+        this.clock = clock;
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.transactionRunner = transactionRunner;
         this.inventory = inventory;
         this.orderSearchStore = orderSearchStore;
+        this.stock = stock;
         this.metrics = metrics == null ? StoreMetricsRecorder.NOOP : metrics;
+    }
+
+    /** Chạy trong transaction theo chiến lược tồn kho (optimistic sẽ thử lại cả transaction). */
+    public <T> T inInventoryTransaction(Supplier<T> work) {
+        return stock.execute(transactionRunner, work);
     }
 
     public Order create(String customerEmail, String recipientName, String recipientPhone,
@@ -47,24 +83,15 @@ public class OrderService {
         Set<Long> uniqueIds = lines.stream().map(CreateLine::productId).collect(Collectors.toSet());
         if (uniqueIds.size() != lines.size()) throw new IllegalArgumentException("Không được lặp sản phẩm trong đơn hàng");
 
-        Order created = transactionRunner.execute(() -> {
+        Map<Long, Integer> quantities = lines.stream()
+                .collect(Collectors.toMap(CreateLine::productId, CreateLine::quantity));
+        Order created = inInventoryTransaction(() -> {
             User user = activeUser(customerEmail);
-            List<Long> ids = uniqueIds.stream().sorted().toList();
-            Map<Long, Product> products = productRepository.findAllByIdsForUpdate(ids).stream()
+            Map<Long, Product> products = stock.deduct(quantities).stream()
                     .collect(Collectors.toMap(Product::id, Function.identity()));
-            List<Product> changedProducts = new ArrayList<>();
             List<OrderItem> items = new ArrayList<>();
-
             for (CreateLine line : lines) {
-                if (line.quantity() <= 0) throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
                 Product product = products.get(line.productId());
-                if (product == null || product.status() != ProductStatus.ACTIVE) {
-                    throw new ResourceNotFoundException("Không tìm thấy sản phẩm: " + line.productId());
-                }
-                if (product.stockQuantity() < line.quantity()) {
-                    throw new BusinessConflictException("Không đủ tồn kho cho sản phẩm: " + product.name());
-                }
-                changedProducts.add(product.withStock(product.stockQuantity() - line.quantity()));
                 items.add(new OrderItem(null, product.id(), product.name(), product.price(),
                         line.quantity(), product.price().multiply(BigDecimal.valueOf(line.quantity()))));
             }
@@ -72,9 +99,14 @@ public class OrderService {
             BigDecimal total = items.stream().map(OrderItem::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
             if (total.compareTo(new BigDecimal("9999999999999.99")) > 0)
                 throw new BusinessConflictException("Tổng tiền vượt giới hạn đơn hàng");
-            productRepository.saveAll(changedProducts);
+            OrderStatus initialStatus = reservations == null ? OrderStatus.PENDING : OrderStatus.PENDING_PAYMENT;
             Order saved = orderRepository.save(new Order(null, newOrderCode(), user.id(), recipientName,
-                    recipientPhone, shippingAddress, OrderStatus.PENDING, null, null, null, items));
+                    recipientPhone, shippingAddress, initialStatus, null, null, null, items));
+            if (reservations != null) {
+                reservations.hold(saved.id(), lines.stream()
+                        .map(line -> new ReservationStore.Line(line.productId(), line.quantity())).toList(),
+                        clock.instant().plus(holdTtl));
+            }
             for (CreateLine line : lines) {
                 Product product = products.get(line.productId());
                 inventory.record(product.id(), saved.id(), "SALE", -line.quantity(), product.stockQuantity(),
@@ -136,7 +168,7 @@ public class OrderService {
             Order order = orderRepository.findByIdForUpdate(id)
                     .filter(found -> found.userId().equals(user.id()))
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
-            if (order.status() != OrderStatus.PENDING)
+            if (order.status() != OrderStatus.PENDING && order.status() != OrderStatus.PENDING_PAYMENT)
                 throw new BusinessConflictException("Khách hàng chỉ được hủy đơn đang PENDING");
             previousStatus[0] = order.status();
             return changeStatusLocked(order, OrderStatus.CANCELLED, user.id());
@@ -152,6 +184,8 @@ public class OrderService {
     }
 
     public Order changeStatus(String actorEmail, Long id, OrderStatus nextStatus) {
+        if (nextStatus == OrderStatus.EXPIRED)
+            throw new BusinessConflictException("Trạng thái EXPIRED do hệ thống tự đặt khi hết hạn giữ chỗ");
         OrderStatus[] previousStatus = new OrderStatus[1];
         Order updated = transactionRunner.execute(() -> {
             User actor = userRepository.findByEmail(actorEmail.toLowerCase(Locale.ROOT))
@@ -172,21 +206,28 @@ public class OrderService {
         if (order.status() == nextStatus) return order;
         validateTransition(order.status(), nextStatus);
         if (nextStatus == OrderStatus.CANCELLED) {
-            restoreStock(order, actorUserId);
+            restoreStock(order, actorUserId, "Hủy đơn hàng");
         }
         return orderRepository.save(order.withStatus(nextStatus));
     }
 
     private void validateTransition(OrderStatus current, OrderStatus next) {
-        boolean allowed = switch (current) {
-            case PENDING -> next == OrderStatus.CONFIRMED || next == OrderStatus.CANCELLED;
-            case CONFIRMED -> next == OrderStatus.SHIPPING || next == OrderStatus.CANCELLED;
-            case SHIPPING -> next == OrderStatus.COMPLETED;
-            case COMPLETED, CANCELLED -> false;
-        };
-        if (!allowed) throw new BusinessConflictException("Không thể chuyển trạng thái từ " + current + " sang " + next);
+        OrderState.transition(current, next);
     }
-    private void restoreStock(Order order, Long actorUserId) {
+
+    /**
+     * Job hết hạn gọi trong transaction của ReservationService (đã khóa bản ghi giữ chỗ trước).
+     * Khóa đơn rồi chỉ hoàn kho nếu đơn VẪN còn PENDING_PAYMENT; đơn đã thanh toán/hủy thì bỏ qua.
+     */
+    public boolean expirePendingPayment(Long orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null || order.status() != OrderStatus.PENDING_PAYMENT) return false;
+        restoreStock(order, order.userId(), "Hết hạn giữ chỗ");
+        orderRepository.save(order.withStatus(OrderState.transition(order.status(), OrderStatus.EXPIRED)));
+        return true;
+    }
+
+    private void restoreStock(Order order, Long actorUserId, String reason) {
         List<Long> ids = order.items().stream().map(OrderItem::productId).sorted().toList();
         Map<Long, Product> products = productRepository.findAllByIdsForUpdate(ids).stream()
                 .collect(Collectors.toMap(Product::id, Function.identity()));
@@ -203,7 +244,7 @@ public class OrderService {
             Product before = products.get(item.productId());
             inventory.record(before.id(), order.id(), "SALE_REVERSAL", item.quantity(), before.stockQuantity(),
                     before.stockQuantity() + item.quantity(), order.orderCode() + "-REVERSAL-" + before.id(),
-                    "Hủy đơn hàng", actorUserId);
+                    reason, actorUserId);
         }
     }
 

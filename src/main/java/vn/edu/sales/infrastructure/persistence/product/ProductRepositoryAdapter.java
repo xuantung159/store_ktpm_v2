@@ -74,12 +74,10 @@ public class ProductRepositoryAdapter implements ProductRepository {
 
     @Override
     public List<Product> saveAll(List<Product> products) {
-        List<Product> saved = dbGuard.execute(() -> {
-            List<ProductJpaEntity> entities = products.stream().map(product -> new ProductJpaEntity(
-                    product.id(), product.sku(), product.name(), product.description(), product.price(),
-                    product.stockQuantity(), product.status(), product.version())).toList();
-            return repository.saveAll(entities).stream().map(this::toDomain).toList();
-        });
+        List<ProductJpaEntity> entities = products.stream().map(product -> new ProductJpaEntity(
+                product.id(), product.sku(), product.name(), product.description(), product.price(),
+                product.stockQuantity(), product.status(), product.version())).toList();
+        List<Product> saved = repository.saveAllAndFlush(entities).stream().map(this::toDomain).toList();
         cache.evictProducts(saved.stream().map(Product::id).toList());
         return saved;
     }

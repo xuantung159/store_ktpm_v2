@@ -108,7 +108,7 @@ public class RedisProductCatalogCache implements ProductCatalogCache {
     public void evictProducts(Collection<Long> productIds) {
         List<Long> ids = productIds == null ? List.of() : productIds.stream().filter(Objects::nonNull).distinct().toList();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            evictNow(ids);
+            // Chỉ xóa sau khi commit, không chạm Redis khi transaction còn giữ khóa dòng.
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {

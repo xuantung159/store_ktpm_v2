@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.sales.application.services.OrderService;
+import vn.edu.sales.application.services.ReservationService;
 import vn.edu.sales.domain.model.Order;
 import vn.edu.sales.domain.model.OrderItem;
 import vn.edu.sales.domain.model.OrderStatus;
@@ -18,9 +19,11 @@ import java.util.List;
 @RequestMapping("/api/orders")
 public class OrderController {
     private final OrderService orderService;
+    private final ReservationService reservationService;
 
-    public OrderController(OrderService orderService) {
+    public OrderController(OrderService orderService, ReservationService reservationService) {
         this.orderService = orderService;
+        this.reservationService = reservationService;
     }
 
     @PostMapping
@@ -56,6 +59,11 @@ public class OrderController {
     @PatchMapping("/{id}/cancel")
     public OrderResponse cancel(Authentication authentication, @PathVariable Long id) {
         return OrderResponse.from(orderService.cancelMine(authentication.getName(), id));
+    }
+
+    @PostMapping("/{id}/mock-pay")
+    public OrderResponse mockPay(Authentication authentication, @PathVariable Long id) {
+        return OrderResponse.from(reservationService.mockPay(authentication.getName(), id));
     }
 
     public record CreateOrderRequest(
