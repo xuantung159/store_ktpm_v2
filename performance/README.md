@@ -4,6 +4,7 @@ Thư mục này chứa bộ kiểm thử tải tái lập trên Kaggle CPU cho `
 
 - Minh chứng Phase 1 (baseline commit `941ec24`): [REPORT.md](REPORT.md) và [results/20261021T023505Z](results/20261021T023505Z).
 - Báo cáo cập nhật & tối ưu Phase 2 (kèm đo thực nghiệm cục bộ trên dữ liệu lớn): [KAGGLE_LOAD_TEST_V2_REPORT.md](KAGGLE_LOAD_TEST_V2_REPORT.md).
+- Báo cáo Task 1.3 (2 instances API sau Nginx Load Balancer, đối chiếu E9 & stateless rate-limit): [REPORT_TASK_1_3_NGINX_LB.md](REPORT_TASK_1_3_NGINX_LB.md).
 
 ## Những cải tiến chính ở Phase 2
 
@@ -59,8 +60,17 @@ Thư mục này chứa bộ kiểm thử tải tái lập trên Kaggle CPU cho `
 ## Kiểm tra offline & benchmark cục bộ
 
 ```bash
-# Chạy bộ unit test cho dataset seeder, Prometheus parser và report generator
+# Chạy bộ unit test cho dataset seeder, Prometheus parser, Nginx LB và report generator
 python3 -m unittest performance.test_report
+
+# Chạy Task 1.3 trên Kaggle (2 instances sau Nginx + so sánh E9 + kiểm chứng rate-limit memory vs redis)
+LOAD_PROFILE=quick LOAD_DATASET_SCALE=large \
+  python3 performance/kaggle_run.py --instances 2 --compare-instances --verify-rate-limit
+
+# So sánh 2 thư mục kết quả đo riêng biệt (1 instance vs 2 instances) thành file Markdown
+python3 performance/report.py \
+  --compare-runs performance/results/<run_1_inst> performance/results/<run_2_inst> \
+  --output performance/results/E9_COMPARISON.md
 
 # Chạy benchmark cục bộ trên file JAR thật với dữ liệu lớn (không cần Kaggle/Docker)
 bash mvnw -B -o -DskipTests package
