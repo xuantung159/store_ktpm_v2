@@ -8,12 +8,20 @@ import unittest
 from pathlib import Path
 
 from performance.kaggle_dataset import generate_seed_sql, resolve_preset
-from performance.kaggle_run import expected_flyway_versions, resolve_profile
+from performance.kaggle_run import (
+    expected_flyway_versions,
+    parse_args,
+    render_nginx_config,
+    resolve_instance_ports,
+    resolve_profile,
+)
 from performance.report import (
     build_report,
+    compare_scaling_runs,
     parse_prometheus_text,
     summarize_prometheus_delta,
 )
+from performance.verify_stateless_lb import evaluate_rate_limit_comparison
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -277,6 +285,160 @@ class DatasetAndRunnerTest(unittest.TestCase):
         self.assertIn("FastHttpUser", locust_src)
         self.assertIn("/api/products/search", locust_src)
         self.assertIn("/api/cart/checkout", locust_src)
+
+
+class NginxLoadBalancerAndScalingTest(unittest.TestCase):
+    def test_resolve_instance_ports_and_cli_args(self):
+        self.assertEqual(resolve_instance_ports(1), [18080])
+        self.assertEqual(resolve_instance_ports(2), [8081, 8082])
+        self.assertEqual(resolve_instance_ports(3, base_port=9001), [9001, 9002, 9003])
+        with self.assertRaises(ValueError):
+            resolve_instance_ports(0)
+
+        args = parse_args(["--instances", "2", "--compare-instances", "--verify-rate-limit"])
+        self.assertEqual(args.instances, 2)
+        self.assertEqual(args.base_port, 8081)
+        self.assertEqual(args.lb_port, 18080)
+        self.assertTrue(args.compare_instances)
+        self.assertTrue(args.verify_rate_limit)
+
+    def test_nginx_config_preserves_headers_and_round_robin_upstreams(self):
+        rendered = render_nginx_config([8081, 8082], listen_port=18080)
+        static_conf = (REPO / "performance/nginx/load_balancer.conf").read_text(encoding="utf-8")
+        for conf in (rendered, static_conf):
+            self.assertIn("upstream single_store_api", conf)
+            self.assertIn("server 127.0.0.1:8081", conf)
+            self.assertIn("server 127.0.0.1:8082", conf)
+            self.assertIn("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;", conf)
+            self.assertIn("proxy_set_header X-Request-Id $effective_request_id;", conf)
+            self.assertIn("add_header X-Upstream-Addr $upstream_addr always;", conf)
+
+    def test_evaluate_rate_limit_comparison_memory_vs_redis(self):
+        mem_probe = {
+            "allowed_failed_attempts": 10,
+            "blocked_attempts": 5,
+            "first_block_attempt": 11,
+            "first_block_status": 429,
+            "upstream_counts": {"127.0.0.1:8081": 8, "127.0.0.1:8082": 7},
+        }
+        redis_probe = {
+            "allowed_failed_attempts": 5,
+            "blocked_attempts": 10,
+            "first_block_attempt": 6,
+            "first_block_status": 429,
+            "upstream_counts": {"127.0.0.1:8081": 8, "127.0.0.1:8082": 7},
+        }
+        result = evaluate_rate_limit_comparison(mem_probe, redis_probe, configured_limit=5, instances=2)
+        self.assertTrue(result["passed"])
+        self.assertTrue(result["memory_leaks_across_instances"])
+        self.assertTrue(result["redis_enforces_exact_limit"])
+        self.assertEqual(result["memory_to_redis_ratio"], 2.0)
+
+    def test_build_report_renders_e9_and_rate_limit_sections(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            metadata = {
+                "started_at_utc": "2026-12-13T05:00:00Z",
+                "git_commit": "abc1234",
+                "environment": "Kaggle CPU Notebook",
+                "cpu_count": 4,
+                "memory_gb": 30.0,
+                "java_version": "openjdk 21",
+                "mysql_version": "8.0.46",
+                "redis_version": "Redis 7.0.15",
+                "nginx_version": "nginx/1.24.0",
+                "locust_version": "locust 2.32.1",
+                "load_profile": "quick",
+                "workload": "phase2",
+                "http_client": "fast",
+                "product_cache_enabled": True,
+                "api_instances": 2,
+                "api_ports": [8081, 8082],
+                "load_balancer": "nginx-round-robin",
+                "rate_limit_backend": "redis",
+                "round_robin_probe": {
+                    "requests": 10,
+                    "distinct_upstreams": 2,
+                    "upstream_counts": {"127.0.0.1:8081": 5, "127.0.0.1:8082": 5},
+                    "preserved_request_ids": 10,
+                },
+                "rate_limit_verification": {
+                    "instances": 2,
+                    "configured_limit": 5,
+                    "memory": {"allowed_failed_attempts": 10, "first_block_attempt": 11, "first_block_status": 429, "upstream_counts": {"127.0.0.1:8081": 8, "127.0.0.1:8082": 7}},
+                    "redis": {"allowed_failed_attempts": 5, "first_block_attempt": 6, "first_block_status": 429, "upstream_counts": {"127.0.0.1:8081": 8, "127.0.0.1:8082": 7}},
+                    "memory_to_redis_ratio": 2.0,
+                    "passed": True,
+                },
+                "phases": {
+                    "main": {
+                        "users": 60,
+                        "duration_seconds": 120,
+                        "exit_code": 0,
+                        "resources": {
+                            "api_1": {"peak_rss_mb": 420.0, "avg_cpu_percent": 95.0},
+                            "api_2": {"peak_rss_mb": 415.0, "avg_cpu_percent": 93.0},
+                            "nginx": {"peak_rss_mb": 18.0, "avg_cpu_percent": 12.0},
+                            "mysql": {"peak_rss_mb": 900.0, "avg_cpu_percent": 60.0},
+                            "redis": {"peak_rss_mb": 40.0, "avg_cpu_percent": 5.0},
+                        },
+                    },
+                    "single_main": {"users": 60, "duration_seconds": 120, "exit_code": 0},
+                },
+            }
+            (run_dir / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+            (run_dir / "api-1.log").write_text("INFO started 8081\n", encoding="utf-8")
+            (run_dir / "api-2.log").write_text("INFO started 8082\n", encoding="utf-8")
+            _write_stats_csv(
+                run_dir / "main_stats.csv",
+                [{"Name": "Aggregated", "Request Count": 12000, "Failure Count": 0, "Requests/s": 100.0, "50%": 12, "95%": 45, "99%": 80}],
+            )
+            _write_stats_csv(
+                run_dir / "single_main_stats.csv",
+                [{"Name": "Aggregated", "Request Count": 12600, "Failure Count": 0, "Requests/s": 105.0, "50%": 10, "95%": 40, "99%": 72}],
+            )
+
+            build_report(run_dir)
+            report_text = (run_dir / "REPORT.md").read_text(encoding="utf-8")
+            self.assertIn("Đối chiếu E9: 1 Instance API vs 2 Instances sau Nginx Load Balancer", report_text)
+            self.assertIn("Kiểm chứng Stateless Rate Limit trên 2 Instances sau Nginx (PASS)", report_text)
+            self.assertIn("Java API #1", report_text)
+            self.assertIn("Nginx LB", report_text)
+            self.assertIn("api-1.log", report_text)
+
+    def test_compare_scaling_runs_generates_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            single_dir = root / "run_1inst"
+            multi_dir = root / "run_2inst"
+            single_dir.mkdir()
+            multi_dir.mkdir()
+            base_meta = {
+                "started_at_utc": "2026-12-13T05:00:00Z",
+                "git_commit": "abc1234",
+                "environment": "Kaggle CPU Notebook",
+                "cpu_count": 4,
+                "memory_gb": 30.0,
+                "java_version": "openjdk 21",
+                "mysql_version": "8.0.46",
+                "locust_version": "locust 2.32.1",
+                "phases": {"main": {"users": 60, "duration_seconds": 120, "exit_code": 0}},
+            }
+            (single_dir / "metadata.json").write_text(json.dumps({**base_meta, "api_instances": 1}), encoding="utf-8")
+            (multi_dir / "metadata.json").write_text(json.dumps({**base_meta, "api_instances": 2, "api_ports": [8081, 8082]}), encoding="utf-8")
+            _write_stats_csv(
+                single_dir / "main_stats.csv",
+                [{"Name": "Aggregated", "Request Count": 12000, "Failure Count": 0, "Requests/s": 100.0, "50%": 10, "95%": 40, "99%": 75}],
+            )
+            _write_stats_csv(
+                multi_dir / "main_stats.csv",
+                [{"Name": "Aggregated", "Request Count": 11400, "Failure Count": 0, "Requests/s": 95.0, "50%": 12, "95%": 45, "99%": 82}],
+            )
+            out_md = root / "E9_COMPARISON.md"
+            md = compare_scaling_runs(single_dir, multi_dir, out_md)
+            self.assertTrue(out_md.is_file())
+            self.assertIn("0.95x", md)
+            self.assertIn("4 luồng CPU", md)
 
 
 if __name__ == "__main__":

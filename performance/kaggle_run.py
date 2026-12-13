@@ -17,6 +17,7 @@ Upgrades over Phase 1:
 
 from __future__ import annotations
 
+import argparse
 import base64
 import concurrent.futures
 import json
@@ -24,6 +25,7 @@ import os
 import platform
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -37,9 +39,19 @@ from pathlib import Path
 try:
     from performance.kaggle_dataset import generate_seed_sql, resolve_preset
     from performance.report import build_report, summarize_prometheus_delta
+    from performance.verify_stateless_lb import (
+        evaluate_rate_limit_comparison,
+        probe_login_rate_limit,
+        probe_round_robin,
+    )
 except ImportError:
     from kaggle_dataset import generate_seed_sql, resolve_preset
     from report import build_report, summarize_prometheus_delta
+    from verify_stateless_lb import (
+        evaluate_rate_limit_comparison,
+        probe_login_rate_limit,
+        probe_round_robin,
+    )
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -102,6 +114,109 @@ def env_bool(name: str, default: bool) -> bool:
     if raw is None or raw.strip() == "":
         return default
     return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def resolve_instance_ports(instances: int, *, base_port: int = 8081, single_port: int = 18080) -> list[int]:
+    """Return upstream API ports: [18080] for 1 instance, [8081, 8082, ...] for multi-instance behind Nginx."""
+    if instances < 1:
+        raise ValueError(f"--instances must be >= 1, got {instances}")
+    if instances == 1:
+        return [single_port]
+    return [base_port + offset for offset in range(instances)]
+
+
+def render_nginx_config(
+    ports: list[int],
+    *,
+    listen_port: int = 18080,
+    pid_file: Path = Path("/tmp/nginx-single-store.pid"),
+    error_log: Path = Path("/tmp/nginx-single-store-error.log"),
+) -> str:
+    """Render an Nginx round-robin load balancer config preserving X-Forwarded-For and X-Request-Id."""
+    if not ports:
+        raise ValueError("At least one upstream port is required for Nginx configuration")
+    upstream_lines = "\n".join(
+        f"        server 127.0.0.1:{port} max_fails=3 fail_timeout=10s;"
+        for port in ports
+    )
+    return (
+        "worker_processes auto;\n"
+        f"pid {pid_file.as_posix()};\n"
+        f"error_log {error_log.as_posix()} warn;\n\n"
+        "events {\n"
+        "    worker_connections 2048;\n"
+        "}\n\n"
+        "http {\n"
+        "    access_log off;\n"
+        "    sendfile on;\n"
+        "    tcp_nopush on;\n"
+        "    tcp_nodelay on;\n"
+        "    keepalive_timeout 65;\n\n"
+        "    map $http_x_request_id $effective_request_id {\n"
+        "        default $http_x_request_id;\n"
+        '        ""      $request_id;\n'
+        "    }\n\n"
+        "    upstream single_store_api {\n"
+        f"{upstream_lines}\n"
+        "        keepalive 64;\n"
+        "    }\n\n"
+        "    server {\n"
+        f"        listen {listen_port};\n"
+        "        server_name _;\n\n"
+        "        client_max_body_size 10m;\n\n"
+        "        location / {\n"
+        "            proxy_pass http://single_store_api;\n"
+        "            proxy_http_version 1.1;\n"
+        '            proxy_set_header Connection "";\n'
+        "            proxy_set_header Host $http_host;\n"
+        "            proxy_set_header X-Real-IP $remote_addr;\n"
+        "            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+        "            proxy_set_header X-Forwarded-Proto $scheme;\n"
+        "            proxy_set_header X-Request-Id $effective_request_id;\n\n"
+        "            proxy_connect_timeout 5s;\n"
+        "            proxy_send_timeout 30s;\n"
+        "            proxy_read_timeout 30s;\n\n"
+        "            add_header X-Request-Id $effective_request_id always;\n"
+        "            add_header X-Upstream-Addr $upstream_addr always;\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+    )
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run Phase 2 Single Store load test on Kaggle CPU")
+    parser.add_argument(
+        "--instances",
+        type=int,
+        default=int(os.environ.get("LOAD_INSTANCES", "1")),
+        help="Number of Spring Boot API instances (1 = direct, >=2 = behind Nginx round-robin LB)",
+    )
+    parser.add_argument(
+        "--base-port",
+        type=int,
+        default=int(os.environ.get("LOAD_API_BASE_PORT", "8081")),
+        help="First upstream port when --instances >= 2 (default: 8081 -> 8081, 8082, ...)",
+    )
+    parser.add_argument(
+        "--lb-port",
+        type=int,
+        default=int(os.environ.get("LOAD_LB_PORT", "18080")),
+        help="Entrypoint HTTP port exposed to Locust (default: 18080)",
+    )
+    parser.add_argument(
+        "--compare-instances",
+        action="store_true",
+        default=env_bool("LOAD_COMPARE_INSTANCES", False),
+        help="Run E9 comparison: measure both 1 instance and 2 instances behind Nginx on the main phase",
+    )
+    parser.add_argument(
+        "--verify-rate-limit",
+        action="store_true",
+        default=env_bool("LOAD_VERIFY_RATE_LIMIT", False),
+        help="Verify RATE_LIMIT_BACKEND=memory vs redis across 2 instances behind Nginx",
+    )
+    return parser.parse_args(argv)
 
 
 def run(command, **kwargs):
@@ -219,13 +334,16 @@ class ProcessResourceSampler:
         return summary
 
 
-def prepare_system(tuning: dict) -> str:
+def prepare_system(tuning: dict, *, install_nginx: bool = False) -> tuple[str, str]:
     if not WORKING.is_dir() or getattr(os, "geteuid", lambda: -1)() != 0 or platform.system() != "Linux":
         raise RuntimeError("Only run this script as root inside a Kaggle Linux CPU notebook")
 
+    packages = ["mysql-server", "redis-server", "openjdk-21-jdk-headless"]
+    if install_nginx:
+        packages.append("nginx")
     run(["apt-get", "update", "-qq"])
     run(
-        ["apt-get", "install", "-y", "mysql-server", "redis-server", "openjdk-21-jdk-headless"],
+        ["apt-get", "install", "-y", *packages],
         env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"},
     )
     java_home = Path("/usr/lib/jvm/java-21-openjdk-amd64")
@@ -257,7 +375,11 @@ def prepare_system(tuning: dict) -> str:
     run(["redis-cli", "CONFIG", "SET", "maxmemory-policy", "allkeys-lru"])
     run(["redis-cli", "CONFIG", "SET", "save", ""])
     redis_version = output(["redis-server", "--version"])
-    return redis_version
+    nginx_version = ""
+    if install_nginx:
+        run(["service", "nginx", "stop"])
+        nginx_version = output(["nginx", "-v"])
+    return redis_version, nginx_version
 
 
 def prepare_mysql() -> tuple[str, str]:
@@ -301,12 +423,17 @@ def start_api(
     *,
     cache_enabled: bool,
     tuning: dict,
+    port: int = 18080,
+    rate_limit_backend: str | None = None,
+    flyway_enabled: bool = True,
     verify_migrations: bool = True,
 ):
     env = {
         **os.environ,
         "SPRING_PROFILES_ACTIVE": "mysql",
-        "SERVER_PORT": "18080",
+        "SERVER_PORT": str(port),
+        "FORWARD_HEADERS_STRATEGY": "native",
+        "SPRING_FLYWAY_ENABLED": "true" if flyway_enabled else "false",
         "DB_URL": (
             "jdbc:mysql://127.0.0.1:3306/single_store_team"
             "?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC"
@@ -330,6 +457,8 @@ def start_api(
         "PROMETHEUS_SCRAPE_TOKEN": "",
         "MONITORING_ENVIRONMENT": "kaggle-cpu",
     }
+    if rate_limit_backend:
+        env["RATE_LIMIT_BACKEND"] = rate_limit_backend
     jvm_args = tuning["jvm_opts"].split()
     api_log = log_path.open("a", encoding="utf-8")
     process = subprocess.Popen(
@@ -339,19 +468,20 @@ def start_api(
         stdout=api_log,
         stderr=subprocess.STDOUT,
     )
+    health_url = f"http://127.0.0.1:{port}/api/health"
     try:
         for _ in range(90):
             if process.poll() is not None:
-                raise RuntimeError(f"API exited early; inspect {log_path}")
+                raise RuntimeError(f"API on port {port} exited early; inspect {log_path}")
             try:
-                with urllib.request.urlopen(HOST + "/api/health", timeout=2) as response:
+                with urllib.request.urlopen(health_url, timeout=2) as response:
                     if response.status == 200:
                         break
             except (urllib.error.URLError, TimeoutError):
                 pass
             time.sleep(2)
         else:
-            raise RuntimeError(f"API not ready after 180 seconds; inspect {log_path}")
+            raise RuntimeError(f"API on port {port} not ready after 180 seconds; inspect {log_path}")
 
         if verify_migrations:
             expected_vers = expected_flyway_versions()
@@ -374,6 +504,131 @@ def start_api(
     except Exception:
         stop_process(process, api_log)
         raise
+
+
+def start_nginx(ports: list[int], run_dir: Path, *, listen_port: int = 18080) -> tuple[Path, int | None]:
+    """Write and launch an isolated Nginx round-robin load balancer pointing to API ports."""
+    conf_path = run_dir / "nginx_lb.conf"
+    pid_file = run_dir / "nginx_lb.pid"
+    error_log = run_dir / "nginx_lb_error.log"
+    conf_path.write_text(
+        render_nginx_config(ports, listen_port=listen_port, pid_file=pid_file, error_log=error_log),
+        encoding="utf-8",
+    )
+    run(["nginx", "-t", "-c", str(conf_path)])
+    run(["nginx", "-c", str(conf_path)])
+    lb_url = f"http://127.0.0.1:{listen_port}/api/health"
+    for _ in range(30):
+        try:
+            with urllib.request.urlopen(lb_url, timeout=2) as response:
+                if response.status == 200:
+                    break
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        time.sleep(0.5)
+    else:
+        stop_nginx(pid_file)
+        raise RuntimeError(f"Nginx LB on port {listen_port} not ready; inspect {error_log}")
+
+    nginx_pid: int | None = None
+    if pid_file.is_file():
+        try:
+            nginx_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        except ValueError:
+            nginx_pid = None
+    return pid_file, nginx_pid
+
+
+def stop_nginx(pid_file: Path | None) -> None:
+    if pid_file is None or not pid_file.is_file():
+        return
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(20):
+            try:
+                os.kill(pid, 0)
+                time.sleep(0.25)
+            except OSError:
+                break
+    except (OSError, ValueError):
+        pass
+    finally:
+        pid_file.unlink(missing_ok=True)
+
+
+def start_api_cluster(
+    jar_path: Path,
+    run_dir: Path,
+    database_password: str,
+    admin_email: str,
+    admin_password: str,
+    jwt_secret: str,
+    *,
+    instances: int,
+    base_port: int,
+    lb_port: int,
+    cache_enabled: bool,
+    tuning: dict,
+    rate_limit_backend: str | None = None,
+    verify_migrations: bool = True,
+) -> dict:
+    """Start 1 direct API process or N API processes behind Nginx round-robin LB."""
+    ports = resolve_instance_ports(instances, base_port=base_port, single_port=lb_port)
+    # Split Hikari pool cleanly across instances so total DB connections stay bounded.
+    per_instance_tuning = dict(tuning)
+    if instances > 1:
+        per_instance_tuning["hikari_max_pool"] = max(10, tuning["hikari_max_pool"] // instances)
+        per_instance_tuning["hikari_min_idle"] = max(4, tuning["hikari_min_idle"] // instances)
+
+    procs: list[tuple[subprocess.Popen, object, int]] = []
+    nginx_pid_file: Path | None = None
+    nginx_pid: int | None = None
+    try:
+        for idx, port in enumerate(ports, start=1):
+            log_path = run_dir / ("api.log" if instances == 1 else f"api-{idx}.log")
+            proc, log_handle = start_api(
+                jar_path,
+                log_path,
+                database_password,
+                admin_email,
+                admin_password,
+                jwt_secret,
+                cache_enabled=cache_enabled,
+                tuning=per_instance_tuning,
+                port=port,
+                rate_limit_backend=rate_limit_backend,
+                flyway_enabled=(idx == 1),
+                verify_migrations=(verify_migrations and idx == 1),
+            )
+            procs.append((proc, log_handle, port))
+
+        if instances > 1:
+            nginx_pid_file, nginx_pid = start_nginx(ports, run_dir, listen_port=lb_port)
+
+        return {
+            "instances": instances,
+            "ports": ports,
+            "lb_port": lb_port,
+            "procs": procs,
+            "nginx_pid_file": nginx_pid_file,
+            "nginx_pid": nginx_pid,
+        }
+    except Exception:
+        stop_nginx(nginx_pid_file)
+        for proc, log_handle, _ in procs:
+            stop_process(proc, log_handle)
+        raise
+
+
+def stop_api_cluster(cluster: dict | None) -> None:
+    if not cluster:
+        return
+    stop_nginx(cluster.get("nginx_pid_file"))
+    for proc, log_handle, _ in cluster.get("procs", []):
+        stop_process(proc, log_handle)
+    cluster["procs"] = []
+    cluster["nginx_pid_file"] = None
 
 
 def stop_process(process, log_handle) -> None:
@@ -410,13 +665,17 @@ def api_post(path: str, body: dict, expected: int = 200, token: str | None = Non
         ) from error
 
 
-def scrape_prometheus() -> str:
+def scrape_prometheus(base_url: str = HOST) -> str:
     try:
-        with urllib.request.urlopen(HOST + "/actuator/prometheus", timeout=10) as response:
+        with urllib.request.urlopen(base_url.rstrip("/") + "/actuator/prometheus", timeout=10) as response:
             return response.read().decode("utf-8", errors="replace")
     except Exception as exc:
-        print(f"Warning: failed to scrape /actuator/prometheus: {exc}", flush=True)
+        print(f"Warning: failed to scrape {base_url}/actuator/prometheus: {exc}", flush=True)
         return ""
+
+
+def scrape_cluster_prometheus(ports: list[int]) -> list[str]:
+    return [scrape_prometheus(f"http://127.0.0.1:{port}") for port in ports]
 
 
 def seed_large_dataset(scale: str, max_users: int) -> dict:
@@ -546,6 +805,21 @@ def audit_database_integrity() -> dict:
     }
 
 
+def _cluster_pids(cluster: dict) -> dict[str, int | None]:
+    procs = cluster.get("procs", [])
+    pids: dict[str, int | None] = {}
+    if len(procs) == 1:
+        pids["api"] = procs[0][0].pid
+    else:
+        for idx, (proc, _, _) in enumerate(procs, start=1):
+            pids[f"api_{idx}"] = proc.pid
+    if cluster.get("nginx_pid"):
+        pids["nginx"] = cluster["nginx_pid"]
+    pids["mysql"] = _find_pid_by_comm("mysqld")
+    pids["redis"] = _find_pid_by_comm("redis-server")
+    return pids
+
+
 def run_single_phase(
     run_dir: Path,
     phase: str,
@@ -553,7 +827,7 @@ def run_single_phase(
     seconds: int,
     spawn_rate: int,
     fixture_bundle: dict,
-    api_pid: int,
+    cluster: dict,
     *,
     workload: str,
     http_client: str,
@@ -561,13 +835,11 @@ def run_single_phase(
 ) -> tuple[int, dict, dict]:
     """Execute one Locust phase with Prometheus delta scraping & process resource sampling."""
     sub_bundle = {**fixture_bundle, "users": fixture_bundle["users"][:users]}
-    prom_before = scrape_prometheus() if record_artifacts else ""
+    api_ports = cluster["ports"]
+    target_host = f"http://127.0.0.1:{cluster['lb_port']}"
+    prom_before = scrape_cluster_prometheus(api_ports) if record_artifacts else []
 
-    sampler = ProcessResourceSampler({
-        "api": api_pid,
-        "mysql": _find_pid_by_comm("mysqld"),
-        "redis": _find_pid_by_comm("redis-server"),
-    })
+    sampler = ProcessResourceSampler(_cluster_pids(cluster))
     sampler.start()
 
     fixture_path: Path | None = None
@@ -586,7 +858,7 @@ def run_single_phase(
             sys.executable, "-m", "locust",
             "-f", str(REPO / "performance/locustfile.py"),
             "--headless",
-            "--host", HOST,
+            "--host", target_host,
             "-u", str(users),
             "-r", str(spawn_rate),
             "-t", f"{seconds}s",
@@ -605,7 +877,11 @@ def run_single_phase(
             "LOAD_HTTP_CLIENT": http_client,
         }
         log_file = (run_dir / f"{phase}_locust.log") if record_artifacts else (run_dir / "warmup_locust.log")
-        print(f"Starting {phase}: {users} users, spawn {spawn_rate}/s for {seconds}s", flush=True)
+        print(
+            f"Starting {phase} ({cluster['instances']} instance(s) -> {target_host}): "
+            f"{users} users, spawn {spawn_rate}/s for {seconds}s",
+            flush=True,
+        )
         with log_file.open("w", encoding="utf-8") as log:
             finished = subprocess.run(
                 command,
@@ -623,18 +899,50 @@ def run_single_phase(
 
     metrics = {}
     if record_artifacts:
-        prom_after = scrape_prometheus()
-        if prom_after:
-            (run_dir / f"{phase}_prometheus.txt").write_text(prom_after, encoding="utf-8")
-            metrics = summarize_prometheus_delta(prom_before, prom_after)
+        prom_after = scrape_cluster_prometheus(api_ports)
+        if len(prom_after) == 1 and prom_after[0]:
+            (run_dir / f"{phase}_prometheus.txt").write_text(prom_after[0], encoding="utf-8")
+            metrics = summarize_prometheus_delta(prom_before[0] if prom_before else "", prom_after[0])
+        elif len(prom_after) > 1:
+            per_inst: list[dict] = []
+            for idx, (before_txt, after_txt) in enumerate(zip(prom_before, prom_after), start=1):
+                if after_txt:
+                    (run_dir / f"{phase}_prometheus_inst{idx}.txt").write_text(after_txt, encoding="utf-8")
+                    per_inst.append(summarize_prometheus_delta(before_txt, after_txt))
+            if per_inst:
+                # Aggregate primary counters across instances while preserving first instance snapshot structure.
+                metrics = dict(per_inst[0])
+                metrics["instances_scraped"] = len(per_inst)
+                for bucket in ("product_list", "product_detail"):
+                    hit = sum(item.get("cache", {}).get(bucket, {}).get("hit", 0) for item in per_inst)
+                    miss = sum(item.get("cache", {}).get(bucket, {}).get("miss", 0) for item in per_inst)
+                    total = hit + miss
+                    metrics.setdefault("cache", {})[bucket] = {
+                        "hit": hit,
+                        "miss": miss,
+                        "hit_rate_percent": round(100.0 * hit / total, 1) if total > 0 else 0.0,
+                    }
+                metrics["cache_evictions"] = {
+                    "success": sum(item.get("cache_evictions", {}).get("success", 0) for item in per_inst),
+                }
+                metrics["business"] = {
+                    "orders_placed": sum(item.get("business", {}).get("orders_placed", 0) for item in per_inst),
+                }
+                metrics["jvm_heap_used_mb"] = round(sum(item.get("jvm_heap_used_mb", 0.0) for item in per_inst), 1)
     return finished.returncode, metrics, resources
 
 
-def main():
+def main(argv: list[str] | None = None):
+    args = parse_args(argv)
+    if args.instances < 1:
+        raise ValueError(f"--instances must be >= 1, got {args.instances}")
     if not WORKING.is_dir() or getattr(os, "geteuid", lambda: -1)() != 0 or platform.system() != "Linux":
         raise RuntimeError("Only run this script as root inside a Kaggle Linux CPU notebook")
     if output(["git", "status", "--porcelain"]) and not env_bool("LOAD_ALLOW_DIRTY", False):
         raise RuntimeError("Commit source changes before benchmarking; use a clean Git checkout")
+
+    global HOST
+    HOST = f"http://127.0.0.1:{args.lb_port}"
 
     profile_name = os.environ.get("LOAD_PROFILE", "phase2").strip().lower()
     dataset_scale = os.environ.get("LOAD_DATASET_SCALE", "large").strip().lower()
@@ -644,14 +952,17 @@ def main():
     compare_cache = env_bool("LOAD_COMPARE_CACHE", False)
     only_smoke = env_bool("LOAD_SMOKE_ONLY", False)
     warmup_seconds = int(os.environ.get("LOAD_WARMUP_SECONDS", "15"))
+    rate_limit_backend = os.environ.get("RATE_LIMIT_BACKEND", "").strip().lower() or None
+    needs_nginx = args.instances > 1 or args.compare_instances or args.verify_rate_limit
 
     phases = resolve_profile(profile_name)
     if only_smoke:
         phases = (phases[0],)
     max_users = max(users for _, users, _, _ in phases)
 
+    default_jvm = "-Xms512m -Xmx2g -XX:+UseG1GC" if args.instances > 1 else "-Xms1g -Xmx4g -XX:+UseG1GC"
     tuning = {
-        "jvm_opts": os.environ.get("LOAD_JVM_OPTS", "-Xms1g -Xmx4g -XX:+UseG1GC"),
+        "jvm_opts": os.environ.get("LOAD_JVM_OPTS", default_jvm),
         "hikari_max_pool": int(os.environ.get("LOAD_HIKARI_MAX_POOL", "40")),
         "hikari_min_idle": int(os.environ.get("LOAD_HIKARI_MIN_IDLE", "10")),
         "tomcat_max_threads": int(os.environ.get("LOAD_TOMCAT_THREADS", "200")),
@@ -664,10 +975,9 @@ def main():
     run_dir.mkdir(parents=True, exist_ok=False)
     print(f"Evidence directory: {run_dir}", flush=True)
 
-    process = None
-    api_log = None
+    cluster: dict | None = None
     try:
-        redis_version = prepare_system(tuning)
+        redis_version, nginx_version = prepare_system(tuning, install_nginx=needs_nginx)
         database_password, mysql_version = prepare_mysql()
         jar_path = build_jar()
 
@@ -675,18 +985,23 @@ def main():
         admin_password = "Aa1!" + secrets.token_urlsafe(16)
         jwt_secret = base64.b64encode(secrets.token_bytes(48)).decode("ascii")
 
-        process, api_log = start_api(
+        cluster = start_api_cluster(
             jar_path,
-            run_dir / "api.log",
+            run_dir,
             database_password,
             admin_email,
             admin_password,
             jwt_secret,
+            instances=args.instances,
+            base_port=args.base_port,
+            lb_port=args.lb_port,
             cache_enabled=cache_enabled,
             tuning=tuning,
+            rate_limit_backend=rate_limit_backend,
             verify_migrations=True,
         )
 
+        round_robin_probe = probe_round_robin(HOST, requests_count=10) if args.instances > 1 else None
         seed_manifest = seed_large_dataset(dataset_scale, max_users=max_users)
         fixture_bundle = prepare_fixture_bundle(seed_manifest, needed_users=max_users)
 
@@ -699,11 +1014,17 @@ def main():
             "java_version": output(["java", "-version"]).splitlines()[0],
             "mysql_version": mysql_version,
             "redis_version": redis_version,
+            "nginx_version": nginx_version or "not-used",
             "locust_version": output([sys.executable, "-m", "locust", "--version"]),
             "load_profile": profile_name,
             "workload": workload,
             "http_client": http_client,
             "product_cache_enabled": cache_enabled,
+            "api_instances": args.instances,
+            "api_ports": cluster["ports"],
+            "load_balancer": "nginx-round-robin" if args.instances > 1 else "none-direct",
+            "rate_limit_backend": rate_limit_backend or "default",
+            "round_robin_probe": round_robin_probe,
             "tuning": tuning,
             "dataset": {
                 "preset": seed_manifest["preset"],
@@ -725,7 +1046,7 @@ def main():
                 warmup_seconds,
                 5,
                 fixture_bundle,
-                process.pid,
+                cluster,
                 workload=workload,
                 http_client=http_client,
                 record_artifacts=False,
@@ -739,7 +1060,7 @@ def main():
                 seconds,
                 spawn_rate,
                 fixture_bundle,
-                process.pid,
+                cluster,
                 workload=workload,
                 http_client=http_client,
                 record_artifacts=True,
@@ -771,16 +1092,20 @@ def main():
         if compare_cache and cache_enabled and any(p[0] == "main" for p in phases):
             main_cfg = next(p for p in phases if p[0] == "main")
             print("Starting A/B comparison phase (PRODUCT_CACHE_ENABLED=false)...", flush=True)
-            stop_process(process, api_log)
-            process, api_log = start_api(
+            stop_api_cluster(cluster)
+            cluster = start_api_cluster(
                 jar_path,
-                run_dir / "api.log",
+                run_dir,
                 database_password,
                 admin_email,
                 admin_password,
                 jwt_secret,
+                instances=args.instances,
+                base_port=args.base_port,
+                lb_port=args.lb_port,
                 cache_enabled=False,
                 tuning=tuning,
+                rate_limit_backend=rate_limit_backend,
                 verify_migrations=False,
             )
             exit_code, metrics, resources = run_single_phase(
@@ -790,7 +1115,7 @@ def main():
                 main_cfg[2],
                 main_cfg[3],
                 fixture_bundle,
-                process.pid,
+                cluster,
                 workload=workload,
                 http_client=http_client,
                 record_artifacts=True,
@@ -804,6 +1129,90 @@ def main():
                 "resources": resources,
             }
 
+        # Optional E9 horizontal scaling comparison: run alternate topology (1 vs 2 instances) on main phase.
+        if args.compare_instances and any(p[0] == "main" for p in phases):
+            main_cfg = next(p for p in phases if p[0] == "main")
+            alt_instances = 1 if args.instances >= 2 else 2
+            alt_phase = "single_main" if alt_instances == 1 else "lb_2inst_main"
+            print(f"Starting E9 scaling comparison phase ({alt_phase}, {alt_instances} instance(s))...", flush=True)
+            stop_api_cluster(cluster)
+            cluster = start_api_cluster(
+                jar_path,
+                run_dir,
+                database_password,
+                admin_email,
+                admin_password,
+                jwt_secret,
+                instances=alt_instances,
+                base_port=args.base_port,
+                lb_port=args.lb_port,
+                cache_enabled=cache_enabled,
+                tuning=tuning,
+                rate_limit_backend=rate_limit_backend,
+                verify_migrations=False,
+            )
+            exit_code, metrics, resources = run_single_phase(
+                run_dir,
+                alt_phase,
+                main_cfg[1],
+                main_cfg[2],
+                main_cfg[3],
+                fixture_bundle,
+                cluster,
+                workload=workload,
+                http_client=http_client,
+                record_artifacts=True,
+            )
+            metadata["phases"][alt_phase] = {
+                "users": main_cfg[1],
+                "duration_seconds": main_cfg[2],
+                "spawn_rate": main_cfg[3],
+                "instances": alt_instances,
+                "exit_code": exit_code,
+                "metrics": metrics,
+                "resources": resources,
+            }
+
+        # Optional stateless verification: RATE_LIMIT_BACKEND=memory vs redis on 2 instances behind Nginx.
+        if args.verify_rate_limit:
+            print("Running Task 1.3 stateless rate-limit verification (memory vs redis on 2 instances)...", flush=True)
+            configured_limit = int(os.environ.get("LOGIN_MAX_FAILURES", "5"))
+            probe_results = {}
+            for backend in ("memory", "redis"):
+                stop_api_cluster(cluster)
+                cluster = start_api_cluster(
+                    jar_path,
+                    run_dir,
+                    database_password,
+                    admin_email,
+                    admin_password,
+                    jwt_secret,
+                    instances=2,
+                    base_port=args.base_port,
+                    lb_port=args.lb_port,
+                    cache_enabled=cache_enabled,
+                    tuning=tuning,
+                    rate_limit_backend=backend,
+                    verify_migrations=False,
+                )
+                probe_email = fixture_bundle["users"][0]["email"] if backend == "memory" else fixture_bundle["users"][1]["email"]
+                probe_results[backend] = probe_login_rate_limit(
+                    HOST,
+                    probe_email,
+                    max_attempts=configured_limit * 3,
+                    client_ip=f"203.0.113.{10 if backend == 'memory' else 20}",
+                )
+            comparison = evaluate_rate_limit_comparison(
+                probe_results["memory"],
+                probe_results["redis"],
+                configured_limit=configured_limit,
+                instances=2,
+            )
+            metadata["rate_limit_verification"] = comparison
+            (run_dir / "rate_limit_verification.json").write_text(
+                json.dumps(comparison, indent=2), encoding="utf-8"
+            )
+
         metadata["integrity_audit"] = audit_database_integrity()
         metadata["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
         (run_dir / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
@@ -814,7 +1223,7 @@ def main():
             flush=True,
         )
     finally:
-        stop_process(process, api_log)
+        stop_api_cluster(cluster)
 
 
 if __name__ == "__main__":
