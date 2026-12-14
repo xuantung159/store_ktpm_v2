@@ -1,6 +1,7 @@
 package vn.edu.sales.application.port.out;
 
 import vn.edu.sales.domain.model.AuthIdentity;
+import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
 
@@ -34,5 +35,21 @@ public interface UserRepository {
      */
     default void updateStatus(Long id, UserStatus status, boolean revokeTokens) {
         throw new UnsupportedOperationException("updateStatus is not supported by this repository");
+    }
+
+    /**
+     * Changes the account role in one atomic UPDATE. With {@code revokeTokens} the token version is
+     * increased so existing JWTs stop working immediately and the user must sign in with the new role.
+     */
+    default void updateRole(Long id, Role role, boolean revokeTokens) {
+        throw new UnsupportedOperationException("updateRole is not supported by this repository");
+    }
+
+    /**
+     * Increments {@code token_version} in one atomic UPDATE, revoking every JWT issued before this call
+     * without locking the account.
+     */
+    default void revokeAllTokens(Long id) {
+        throw new UnsupportedOperationException("revokeAllTokens is not supported by this repository");
     }
 }

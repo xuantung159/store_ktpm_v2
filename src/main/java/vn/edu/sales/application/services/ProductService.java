@@ -9,6 +9,7 @@ import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.exception.BusinessConflictException;
+import vn.edu.sales.domain.model.Permission;
 import vn.edu.sales.domain.model.Product;
 import vn.edu.sales.domain.model.ProductStatus;
 import vn.edu.sales.domain.model.Role;
@@ -155,8 +156,8 @@ public class ProductService {
 
     private Long activeAdminId(String email) {
         return users.findIdentityByEmail(email.toLowerCase(java.util.Locale.ROOT))
-                .filter(user -> user.role() == Role.ADMIN && user.status() == UserStatus.ACTIVE)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ADMIN đang hoạt động"))
+                .filter(user -> user.hasPermission(Permission.PRODUCT_WRITE) && user.status() == UserStatus.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người quản trị sản phẩm đang hoạt động"))
                 .id();
     }
 

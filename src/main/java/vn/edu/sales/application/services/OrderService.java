@@ -216,8 +216,8 @@ public class OrderService {
         OrderStatus[] previousStatus = new OrderStatus[1];
         Order updated = transactionRunner.execute(() -> {
             AuthIdentity actor = userRepository.findIdentityByEmail(actorEmail.toLowerCase(Locale.ROOT))
-                    .filter(user -> user.role() == Role.ADMIN && user.status() == UserStatus.ACTIVE)
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ADMIN đang hoạt động"));
+                    .filter(user -> user.hasPermission(Permission.ORDER_UPDATE_STATUS) && user.status() == UserStatus.ACTIVE)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người xử lý đơn hàng đang hoạt động"));
             Order order = orderRepository.findByIdForUpdate(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + id));
             previousStatus[0] = order.status();

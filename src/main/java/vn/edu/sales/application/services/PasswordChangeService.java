@@ -1,6 +1,8 @@
 package vn.edu.sales.application.services;
 
 import vn.edu.sales.application.port.out.PasswordHasher;
+import vn.edu.sales.application.port.out.TokenBlacklistStore;
+import vn.edu.sales.application.port.out.TokenProvider;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.exception.InvalidCredentialsException;
@@ -12,12 +14,27 @@ public class PasswordChangeService {
     private final UserRepository users;
     private final PasswordHasher passwords;
     private final TransactionRunner transactions;
+    private final TokenProvider tokenProvider;
+    private final TokenBlacklistStore tokenBlacklist;
 
     public PasswordChangeService(UserRepository users, PasswordHasher passwords, TransactionRunner transactions) {
-        this.users = users; this.passwords = passwords; this.transactions = transactions;
+        this(users, passwords, transactions, null, TokenBlacklistStore.NOOP);
+    }
+
+    public PasswordChangeService(UserRepository users, PasswordHasher passwords, TransactionRunner transactions,
+                                 TokenProvider tokenProvider, TokenBlacklistStore tokenBlacklist) {
+        this.users = users;
+        this.passwords = passwords;
+        this.transactions = transactions;
+        this.tokenProvider = tokenProvider;
+        this.tokenBlacklist = tokenBlacklist == null ? TokenBlacklistStore.NOOP : tokenBlacklist;
     }
 
     public void change(String email, String currentPassword, String newPassword) {
+        change(email, currentPassword, newPassword, null);
+    }
+
+    public void change(String email, String currentPassword, String newPassword, String currentAccessToken) {
         transactions.execute(() -> {
             var user = users.findByEmail(email.toLowerCase(Locale.ROOT))
                     .filter(account -> account.status() == UserStatus.ACTIVE)
@@ -30,5 +47,9 @@ public class PasswordChangeService {
             users.updatePassword(user.id(), passwords.hash(newPassword));
             return null;
         });
+        if (tokenProvider != null && currentAccessToken != null && !currentAccessToken.isBlank()) {
+            tokenProvider.parseToken(currentAccessToken.trim())
+                    .ifPresent(parsed -> tokenBlacklist.blacklist(parsed.tokenId(), parsed.expiresAt()));
+        }
     }
 }

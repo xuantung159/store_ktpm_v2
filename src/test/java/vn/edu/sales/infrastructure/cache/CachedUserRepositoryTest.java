@@ -132,6 +132,23 @@ class CachedUserRepositoryTest {
     }
 
     @Test
+    void roleChangeAndRevokeAllTokensEvictTheEntry() {
+        User alice = alice();
+        repository.findIdentityByEmail("alice@example.test");
+
+        repository.updateRole(alice.id(), Role.STAFF, true);
+        assertThat(cache.entries).doesNotContainKey("alice@example.test");
+        AuthIdentity promoted = repository.findIdentityByEmail("alice@example.test").orElseThrow();
+        assertThat(promoted.role()).isEqualTo(Role.STAFF);
+        assertThat(promoted.tokenVersion()).isEqualTo(3);
+
+        repository.revokeAllTokens(alice.id());
+        assertThat(cache.entries).doesNotContainKey("alice@example.test");
+        AuthIdentity revoked = repository.findIdentityByEmail("alice@example.test").orElseThrow();
+        assertThat(revoked.tokenVersion()).isEqualTo(4);
+    }
+
+    @Test
     void evictionInsideATransactionRunsAgainAfterCommit() {
         User alice = alice();
         TransactionSynchronizationManager.initSynchronization();
@@ -200,6 +217,18 @@ class CachedUserRepositoryTest {
             User user = findById(id).orElseThrow();
             byEmail.put(user.email(), new User(user.id(), user.email(), user.passwordHash(), user.fullName(),
                     user.role(), status, null, user.tokenVersion() + (revokeTokens ? 1 : 0)));
+        }
+
+        @Override public void updateRole(Long id, Role role, boolean revokeTokens) {
+            User user = findById(id).orElseThrow();
+            byEmail.put(user.email(), new User(user.id(), user.email(), user.passwordHash(), user.fullName(),
+                    role, user.status(), null, user.tokenVersion() + (revokeTokens ? 1 : 0)));
+        }
+
+        @Override public void revokeAllTokens(Long id) {
+            User user = findById(id).orElseThrow();
+            byEmail.put(user.email(), new User(user.id(), user.email(), user.passwordHash(), user.fullName(),
+                    user.role(), user.status(), null, user.tokenVersion() + 1));
         }
     }
 }

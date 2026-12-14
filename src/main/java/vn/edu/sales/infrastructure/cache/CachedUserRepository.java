@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import vn.edu.sales.application.port.out.AuthUserCache;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.model.AuthIdentity;
+import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
 
@@ -63,6 +64,20 @@ public class CachedUserRepository implements UserRepository {
     public void updateStatus(Long id, UserStatus status, boolean revokeTokens) {
         Optional<String> email = delegate.findById(id).map(User::email);
         delegate.updateStatus(id, status, revokeTokens);
+        email.ifPresent(this::evictAfterWrite);
+    }
+
+    @Override
+    public void updateRole(Long id, Role role, boolean revokeTokens) {
+        Optional<String> email = delegate.findById(id).map(User::email);
+        delegate.updateRole(id, role, revokeTokens);
+        email.ifPresent(this::evictAfterWrite);
+    }
+
+    @Override
+    public void revokeAllTokens(Long id) {
+        Optional<String> email = delegate.findById(id).map(User::email);
+        delegate.revokeAllTokens(id);
         email.ifPresent(this::evictAfterWrite);
     }
 

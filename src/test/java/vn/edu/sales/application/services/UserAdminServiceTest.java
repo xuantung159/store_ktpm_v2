@@ -103,4 +103,48 @@ class UserAdminServiceTest {
         assertThatThrownBy(() -> service.changeStatus("admin@example.test", 2L, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void changeRoleUpdatesRoleAndRevokesTokens() {
+        User staff = new User(2L, "customer@example.test", "hash", "Customer", Role.STAFF, UserStatus.ACTIVE, null, 1);
+        when(users.findById(2L)).thenReturn(Optional.of(customer(UserStatus.ACTIVE, 0)), Optional.of(staff));
+
+        User updated = service.changeRole("admin@example.test", 2L, Role.STAFF);
+
+        assertThat(updated.role()).isEqualTo(Role.STAFF);
+        verify(users).updateRole(2L, Role.STAFF, true);
+    }
+
+    @Test
+    void changeRoleNoOpWhenSameRoleAndRejectsSelfChangeOrStaffActor() {
+        when(users.findById(2L)).thenReturn(Optional.of(customer(UserStatus.ACTIVE, 0)));
+        assertThat(service.changeRole("admin@example.test", 2L, Role.CUSTOMER).role()).isEqualTo(Role.CUSTOMER);
+        verify(users, never()).updateRole(anyLong(), any(), anyBoolean());
+
+        when(users.findById(1L)).thenReturn(Optional.of(
+                new User(1L, "admin@example.test", "hash", "Admin", Role.ADMIN, UserStatus.ACTIVE, null)));
+        assertThatThrownBy(() -> service.changeRole("admin@example.test", 1L, Role.STAFF))
+                .isInstanceOf(BusinessConflictException.class);
+
+        when(users.findIdentityByEmail("staff@example.test"))
+                .thenReturn(Optional.of(new AuthIdentity(3L, "staff@example.test", Role.STAFF, UserStatus.ACTIVE, 0)));
+        assertThatThrownBy(() -> service.changeRole("staff@example.test", 2L, Role.STAFF))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.changeRole("admin@example.test", 2L, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void revokeUserTokensRequiresAdminPermissionAndExistingTarget() {
+        when(users.findById(2L)).thenReturn(Optional.of(customer(UserStatus.ACTIVE, 0)));
+
+        service.revokeUserTokens("admin@example.test", 2L);
+        verify(users).revokeAllTokens(2L);
+
+        when(users.findById(99L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.revokeUserTokens("admin@example.test", 99L))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.revokeUserTokens("customer@example.test", 2L))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
 }

@@ -52,7 +52,7 @@ class OpenApiContractTest(unittest.TestCase):
                 expected[(prefix + suffix, method)] = codes.get(status.group(1), "200") if status else "200"
         actual = {(p, m): op for p, m, op in operations()}
         self.assertEqual(set(actual), set(expected))
-        self.assertEqual(len(actual), 30)
+        self.assertEqual(len(actual), 34)
         for key, status in expected.items():
             self.assertIn(status, actual[key]["responses"], key)
 
@@ -83,16 +83,21 @@ class OpenApiContractTest(unittest.TestCase):
 
     def test_roles_match_security_config(self):
         for path, method, op in operations():
-            public = path.startswith("/api/auth/") or path == "/api/health" or (
+            public = path in ("/api/auth/register", "/api/auth/login", "/api/health") or (
                 method == "get" and path.startswith("/api/products"))
             if public:
                 self.assertEqual(op["security"], [])
                 self.assertEqual(op["x-roles"], [])
             else:
                 self.assertEqual(op["security"], [{"bearerAuth": []}])
-                role = (["CUSTOMER", "ADMIN"] if path.startswith("/api/users/")
-                        else ["ADMIN"] if path.startswith(("/api/admin/", "/api/products"))
-                        else ["CUSTOMER"])
+                if path.startswith("/api/users/") or path in ("/api/auth/logout", "/api/auth/revoke-all"):
+                    role = ["CUSTOMER", "STAFF", "ADMIN"]
+                elif path.startswith("/api/admin/users/"):
+                    role = ["ADMIN"]
+                elif path.startswith(("/api/admin/", "/api/products")):
+                    role = ["STAFF", "ADMIN"]
+                else:
+                    role = ["CUSTOMER"]
                 self.assertEqual(op["x-roles"], role, (method, path))
                 self.assertIn("401", op["responses"])
                 self.assertIn("403", op["responses"])

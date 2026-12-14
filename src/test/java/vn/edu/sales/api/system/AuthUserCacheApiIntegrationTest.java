@@ -136,6 +136,33 @@ class AuthUserCacheApiIntegrationTest {
         mvc.perform(get("/api/users/me").header("Authorization", oldToken)).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void adminRevokeTokensAndRoleChangeEvictCachedIdentityImmediately() throws Exception {
+        createUser("cache-admin-rbac@example.test", Role.ADMIN);
+        Long targetId = createUser("cache-rbac-target@example.test", Role.CUSTOMER);
+        String admin = login("cache-admin-rbac@example.test");
+        String target = login("cache-rbac-target@example.test");
+        mvc.perform(get("/api/cart").header("Authorization", target)).andExpect(status().isOk());
+        assertThat(cache.entries).containsKey("cache-rbac-target@example.test");
+
+        mvc.perform(post("/api/admin/users/{id}/revoke-tokens", targetId).header("Authorization", admin))
+                .andExpect(status().isNoContent());
+
+        assertThat(cache.entries).doesNotContainKey("cache-rbac-target@example.test");
+        mvc.perform(get("/api/cart").header("Authorization", target)).andExpect(status().isUnauthorized());
+
+        String fresh = login("cache-rbac-target@example.test");
+        mvc.perform(get("/api/cart").header("Authorization", fresh)).andExpect(status().isOk());
+        assertThat(cache.entries).containsKey("cache-rbac-target@example.test");
+
+        mvc.perform(patch("/api/admin/users/{id}/role", targetId).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"STAFF\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(cache.entries).doesNotContainKey("cache-rbac-target@example.test");
+        mvc.perform(get("/api/cart").header("Authorization", fresh)).andExpect(status().isUnauthorized());
+    }
+
     @TestConfiguration
     static class CacheConfig {
         @Bean

@@ -3,13 +3,17 @@ package vn.edu.sales.application.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import vn.edu.sales.application.port.out.PasswordHasher;
+import vn.edu.sales.application.port.out.StoreMetricsRecorder;
+import vn.edu.sales.application.port.out.TokenBlacklistStore;
 import vn.edu.sales.application.port.out.TokenProvider;
+import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.services.AuthService;
 import vn.edu.sales.application.services.LoginAttemptLimiter;
 import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.InvalidCredentialsException;
 import vn.edu.sales.domain.exception.TooManyAttemptsException;
+import vn.edu.sales.domain.model.AuthIdentity;
 import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
@@ -20,6 +24,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,13 +40,18 @@ class AuthServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final PasswordHasher passwords = mock(PasswordHasher.class);
     private final TokenProvider tokens = mock(TokenProvider.class);
+    private final TokenBlacklistStore blacklist = mock(TokenBlacklistStore.class);
     private final MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
     private AuthService service;
 
     @BeforeEach
     void setUp() {
+        TransactionRunner direct = new TransactionRunner() {
+            @Override public <T> T execute(Supplier<T> work) { return work.get(); }
+        };
         service = new AuthService(users, passwords, tokens,
-                new LoginAttemptLimiter(3, Duration.ofMinutes(15), clock));
+                new LoginAttemptLimiter(3, Duration.ofMinutes(15), clock),
+                StoreMetricsRecorder.NOOP, blacklist, direct);
     }
 
     @Test
@@ -164,6 +174,42 @@ class AuthServiceTest {
             }
             service.login("user@example.com", "Right@123456");
         }
+    }
+
+    @Test
+    void logoutBlacklistsParsedTokenIdUntilExpiry() {
+        Instant expiresAt = Instant.parse("2026-01-01T01:00:00Z");
+        when(tokens.parseToken("raw-jwt")).thenReturn(Optional.of(
+                new TokenProvider.ParsedToken("jti-1", "user@example.com", 0, expiresAt)));
+
+        service.logout("raw-jwt");
+
+        verify(blacklist).blacklist("jti-1", expiresAt);
+    }
+
+    @Test
+    void revokeAllSessionsBumpsTokenVersionAndBlacklistsCurrentToken() {
+        Instant expiresAt = Instant.parse("2026-01-01T01:00:00Z");
+        when(users.findIdentityByEmail("user@example.com")).thenReturn(Optional.of(
+                new AuthIdentity(10L, "user@example.com", Role.CUSTOMER, UserStatus.ACTIVE, 1)));
+        when(tokens.parseToken("current-jwt")).thenReturn(Optional.of(
+                new TokenProvider.ParsedToken("jti-cur", "user@example.com", 1, expiresAt)));
+
+        service.revokeAllSessions(" USER@example.com ", "current-jwt");
+
+        verify(users).revokeAllTokens(10L);
+        verify(blacklist).blacklist("jti-cur", expiresAt);
+    }
+
+    @Test
+    void revokeAllSessionsRejectsLockedAccount() {
+        when(users.findIdentityByEmail("locked@example.com")).thenReturn(Optional.of(
+                new AuthIdentity(11L, "locked@example.com", Role.CUSTOMER, UserStatus.LOCKED, 1)));
+
+        assertThatThrownBy(() -> service.revokeAllSessions("locked@example.com", "jwt"))
+                .isInstanceOf(InvalidCredentialsException.class);
+        verify(users, never()).revokeAllTokens(anyLong());
+        verifyNoInteractions(blacklist);
     }
 
     private static final class MutableClock extends Clock {

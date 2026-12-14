@@ -4,7 +4,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.sales.application.services.AuthService;
 import vn.edu.sales.domain.model.Role;
@@ -27,6 +30,28 @@ public class AuthController {
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request) {
         return AuthResponse.from(authService.login(request.email(), request.password()));
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('TOKEN_REVOKE_SELF')")
+    public void logout(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        authService.logout(extractBearerToken(authorization));
+    }
+
+    @PostMapping("/revoke-all")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('TOKEN_REVOKE_SELF')")
+    public void revokeAll(Authentication authentication,
+                          @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        authService.revokeAllSessions(authentication.getName(), extractBearerToken(authorization));
+    }
+
+    private static String extractBearerToken(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            return null;
+        }
+        return authorization.substring(7).trim();
     }
 
     public record RegisterRequest(

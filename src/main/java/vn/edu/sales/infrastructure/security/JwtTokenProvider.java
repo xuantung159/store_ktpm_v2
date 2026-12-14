@@ -13,6 +13,8 @@ import javax.crypto.SecretKey;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.Optional;
+import java.util.UUID;
 
 @Component
 public class JwtTokenProvider implements TokenProvider {
@@ -50,6 +52,7 @@ public class JwtTokenProvider implements TokenProvider {
     public String generate(String email, Role role, int tokenVersion) {
         Instant now = Instant.now();
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(email)
                 .claim("role", role.name())
                 .claim(TOKEN_VERSION_CLAIM, tokenVersion)
@@ -59,8 +62,21 @@ public class JwtTokenProvider implements TokenProvider {
                 .compact();
     }
 
+    @Override
+    public Optional<ParsedToken> parseToken(String token) {
+        if (token == null || token.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            TokenClaims claims = parse(token);
+            return Optional.of(new ParsedToken(claims.tokenId(), claims.email(), claims.tokenVersion(), claims.expiresAt()));
+        } catch (RuntimeException invalidToken) {
+            return Optional.empty();
+        }
+    }
+
     /**
-     * Chỉ xác minh chữ ký và hạn dùng. Role và trạng thái tài khoản phải được kiểm tra lại từ DB.
+     * Chỉ xác minh chữ ký và hạn dùng. Role, blacklist và trạng thái tài khoản phải được kiểm tra lại.
      */
     public TokenClaims parse(String token) {
         Claims claims = Jwts.parser()
@@ -68,13 +84,18 @@ public class JwtTokenProvider implements TokenProvider {
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+        String tokenId = claims.getId();
         Integer tokenVersion = claims.get(TOKEN_VERSION_CLAIM, Integer.class);
-        if (claims.getSubject() == null || tokenVersion == null) {
+        Date expiration = claims.getExpiration();
+        if (tokenId == null || tokenId.isBlank()
+                || claims.getSubject() == null
+                || tokenVersion == null
+                || expiration == null) {
             throw new JwtException("Token thiếu thông tin bắt buộc");
         }
-        return new TokenClaims(claims.getSubject(), tokenVersion);
+        return new TokenClaims(tokenId, claims.getSubject(), tokenVersion, expiration.toInstant());
     }
 
-    public record TokenClaims(String email, int tokenVersion) {
+    public record TokenClaims(String tokenId, String email, int tokenVersion, Instant expiresAt) {
     }
 }

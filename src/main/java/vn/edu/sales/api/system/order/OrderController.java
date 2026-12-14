@@ -3,6 +3,7 @@ package vn.edu.sales.api.system.order;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.sales.application.services.OrderService;
@@ -28,6 +29,7 @@ public class OrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('ORDER_CREATE')")
     public OrderResponse create(Authentication authentication, @Valid @RequestBody CreateOrderRequest request) {
         List<OrderService.CreateLine> lines = request.items().stream()
                 .map(item -> new OrderService.CreateLine(item.productId(), item.quantity())).toList();
@@ -36,6 +38,7 @@ public class OrderController {
     }
 
     @GetMapping("/me")
+    @PreAuthorize("hasAuthority('ORDER_READ_OWN')")
     public PagedOrders mine(Authentication authentication,
                             @RequestParam(defaultValue = "0") int page,
                             @RequestParam(defaultValue = "20") int size) {
@@ -43,11 +46,13 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('ORDER_READ_OWN')")
     public OrderResponse detail(Authentication authentication, @PathVariable Long id) {
         return OrderResponse.from(orderService.getMineById(authentication.getName(), id));
     }
 
     @GetMapping("/me/search")
+    @PreAuthorize("hasAuthority('ORDER_READ_OWN')")
     public PagedOrders searchMine(Authentication authentication,
                                   @RequestParam(required = false) OrderStatus status,
                                   @RequestParam(defaultValue = "") String code,
@@ -57,11 +62,13 @@ public class OrderController {
     }
 
     @PatchMapping("/{id}/cancel")
+    @PreAuthorize("hasAuthority('ORDER_CANCEL_OWN')")
     public OrderResponse cancel(Authentication authentication, @PathVariable Long id) {
         return OrderResponse.from(orderService.cancelMine(authentication.getName(), id));
     }
 
     @PostMapping("/{id}/mock-pay")
+    @PreAuthorize("hasAuthority('ORDER_PAY_OWN')")
     public OrderResponse mockPay(Authentication authentication, @PathVariable Long id) {
         return OrderResponse.from(reservationService.mockPay(authentication.getName(), id));
     }
