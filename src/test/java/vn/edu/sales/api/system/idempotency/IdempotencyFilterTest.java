@@ -12,6 +12,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import vn.edu.sales.application.port.out.IdempotencyStore;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
+import vn.edu.sales.domain.exception.ServiceUnavailableException;
 import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
@@ -186,6 +187,30 @@ class IdempotencyFilterTest {
         assertThat(response.getContentAsString()).isEqualTo("{\"id\":2}");
         assertThat(chainCalls.get()).isEqualTo(2);
         assertThat(store.entries).hasSize(2);
+    }
+
+    @Test
+    void serviceUnavailableFromDatabaseCircuitBreakerReturns503WithRetryAfter() throws Exception {
+        IdempotencyStore failingStore = new IdempotencyStore() {
+            @Override public boolean enabled() { return true; }
+            @Override public Outcome begin(Long userId, String key, String requestHash, Instant leaseUntil) {
+                throw new ServiceUnavailableException("DB breaker open", 15);
+            }
+            @Override public void complete(Long userId, String key, int responseStatus, String responseBody, Instant expiresAt) {}
+            @Override public void abandon(Long userId, String key) {}
+            @Override public int deleteExpired(Instant now) { return 0; }
+        };
+        IdempotencyFilter guardedFilter = new IdempotencyFilter(failingStore, users,
+                new TransactionRunner() {
+                    @Override public <T> T execute(Supplier<T> work) { return work.get(); }
+                }, Duration.ofHours(24), Duration.ofMinutes(2), java.time.Clock.systemUTC());
+
+        MockHttpServletResponse response = send(guardedFilter, "key-cb", ORDER_BODY, 201, "{\"id\":1}");
+
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(response.getHeader("Retry-After")).isEqualTo("15");
+        assertThat(response.getContentAsString()).contains("SERVICE_UNAVAILABLE");
+        assertThat(chainCalls.get()).isZero();
     }
 
     /** Bản giả trong bộ nhớ, cùng ngữ nghĩa với JdbcIdempotencyStore. */

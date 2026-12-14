@@ -5,6 +5,7 @@ import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.ProductSearchStrategy;
 import vn.edu.sales.domain.model.Product;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.util.List;
 
@@ -19,11 +20,18 @@ public class LikeProductSearchStrategy implements ProductSearchStrategy {
     private final JdbcTemplate jdbc;
     private final ProductRepository products;
     private final SearchCountCache counts;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public LikeProductSearchStrategy(JdbcTemplate jdbc, ProductRepository products, SearchCountCache counts) {
+        this(jdbc, products, counts, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    public LikeProductSearchStrategy(JdbcTemplate jdbc, ProductRepository products, SearchCountCache counts,
+                                     DatabaseCircuitBreakerGuard dbGuard) {
         this.jdbc = jdbc;
         this.products = products;
         this.counts = counts;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
     }
 
     @Override
@@ -34,9 +42,11 @@ public class LikeProductSearchStrategy implements ProductSearchStrategy {
     @Override
     public ProductPage searchAfter(String query, long afterId, int size) {
         String pattern = "%" + query + "%";
-        List<Product> items = jdbc.query(AFTER_SQL, ProductRows.MAPPER, afterId, query, pattern, pattern, size);
-        long total = counts.get("like:" + query, () -> count(query, pattern));
-        return new ProductPage(items, 0, size, total, ProductRows.totalPages(total, size));
+        return dbGuard.execute(() -> {
+            List<Product> items = jdbc.query(AFTER_SQL, ProductRows.MAPPER, afterId, query, pattern, pattern, size);
+            long total = counts.get("like:" + query, () -> count(query, pattern));
+            return new ProductPage(items, 0, size, total, ProductRows.totalPages(total, size));
+        });
     }
 
     private long count(String query, String pattern) {

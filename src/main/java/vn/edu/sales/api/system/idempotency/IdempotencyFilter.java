@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -18,6 +19,7 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 import vn.edu.sales.application.port.out.IdempotencyStore;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
+import vn.edu.sales.domain.exception.ServiceUnavailableException;
 import vn.edu.sales.domain.model.User;
 
 import java.io.BufferedReader;
@@ -94,22 +96,27 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             reject(request, response, 400, "IDEMPOTENCY_KEY_INVALID", "Idempotency-Key tối đa 128 ký tự");
             return;
         }
-        Long userId = currentUserId();
-        if (userId == null) {
-            chain.doFilter(request, response);
-            return;
-        }
+        try {
+            Long userId = currentUserId();
+            if (userId == null) {
+                chain.doFilter(request, response);
+                return;
+            }
 
-        CachedBodyRequest cached = new CachedBodyRequest(request);
-        String hash = sha256(request.getMethod() + " " + request.getRequestURI() + "\n", cached.body());
-        IdempotencyStore.Outcome outcome = store.begin(userId, key, hash, clock.instant().plus(processingTimeout));
-        switch (outcome.kind()) {
-            case REPLAY -> replay(response, outcome);
-            case MISMATCH -> reject(request, response, 422, "IDEMPOTENCY_KEY_REUSED",
-                    "Idempotency-Key đã được dùng với nội dung request khác");
-            case IN_PROGRESS -> reject(request, response, 409, "IDEMPOTENCY_IN_PROGRESS",
-                    "Request với Idempotency-Key này đang được xử lý");
-            case NEW -> process(cached, response, chain, userId, key);
+            CachedBodyRequest cached = new CachedBodyRequest(request);
+            String hash = sha256(request.getMethod() + " " + request.getRequestURI() + "\n", cached.body());
+            IdempotencyStore.Outcome outcome = store.begin(userId, key, hash, clock.instant().plus(processingTimeout));
+            switch (outcome.kind()) {
+                case REPLAY -> replay(response, outcome);
+                case MISMATCH -> reject(request, response, 422, "IDEMPOTENCY_KEY_REUSED",
+                        "Idempotency-Key đã được dùng với nội dung request khác");
+                case IN_PROGRESS -> reject(request, response, 409, "IDEMPOTENCY_IN_PROGRESS",
+                        "Request với Idempotency-Key này đang được xử lý");
+                case NEW -> process(cached, response, chain, userId, key);
+            }
+        } catch (ServiceUnavailableException unavailable) {
+            response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(unavailable.retryAfterSeconds()));
+            reject(request, response, 503, "SERVICE_UNAVAILABLE", unavailable.getMessage());
         }
     }
 
@@ -133,16 +140,24 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                 return null;
             });
         } catch (NotStored notStored) {
-            store.abandon(userId, key);   // lỗi nghiệp vụ/validation: trả nguyên response, không lưu
+            abandonIfAvailable(userId, key);   // lỗi nghiệp vụ/validation: trả nguyên response, không lưu
         } catch (FilterFailure failure) {
-            store.abandon(userId, key);
+            abandonIfAvailable(userId, key);
             if (failure.getCause() instanceof IOException io) throw io;
             throw (ServletException) failure.getCause();
         } catch (RuntimeException exception) {
-            store.abandon(userId, key);
+            abandonIfAvailable(userId, key);
             throw exception;
         }
         wrapped.copyBodyToResponse();
+    }
+
+    private void abandonIfAvailable(Long userId, String key) {
+        try {
+            store.abandon(userId, key);
+        } catch (ServiceUnavailableException ignored) {
+            // Khi database circuit breaker đang OPEN, khóa sẽ tự hết hạn theo processingTimeout.
+        }
     }
 
     private Long currentUserId() {
