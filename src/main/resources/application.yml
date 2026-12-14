@@ -63,8 +63,15 @@ app:
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   seed:
     enabled: true
+  scheduling:
+    # Khi chạy đa instance (compose.scale.yaml), chỉ bật true ở 1 instance leader (api-1).
+    enabled: ${APP_SCHEDULING_ENABLED:true}
   security:
     login:
+      # memory (single-instance/test) | redis (shared across instances with in-memory fallback)
+      backend: ${LOGIN_ATTEMPT_BACKEND:memory}
+      key-prefix: ${LOGIN_ATTEMPT_KEY_PREFIX:store}
+      redis-retry-after: ${LOGIN_ATTEMPT_REDIS_RETRY_AFTER:PT5S}
       # Temporarily lock an email after N failed login attempts during lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}

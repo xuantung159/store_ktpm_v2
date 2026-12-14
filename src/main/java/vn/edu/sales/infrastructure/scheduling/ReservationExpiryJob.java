@@ -3,14 +3,15 @@ package vn.edu.sales.infrastructure.scheduling;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import vn.edu.sales.application.services.ReservationService;
 
-/** Chạy định kỳ khi RESERVATION_ENABLED=true; nhiều instance cùng chạy được nhờ SKIP LOCKED. */
+/**
+ * Chạy định kỳ khi {@code RESERVATION_ENABLED=true} và {@code APP_SCHEDULING_ENABLED=true}.
+ * Khi chạy nhiều instance, chỉ cần bật scheduler ở 1 instance; truy vấn cũng an toàn nhờ {@code SKIP LOCKED}.
+ */
 @Component
-@EnableScheduling
 @ConditionalOnProperty(prefix = "app.reservation", name = "enabled", havingValue = "true")
 public class ReservationExpiryJob {
     private static final Logger log = LoggerFactory.getLogger(ReservationExpiryJob.class);
