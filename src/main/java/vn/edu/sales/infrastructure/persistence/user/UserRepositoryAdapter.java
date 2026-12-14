@@ -3,6 +3,7 @@ package vn.edu.sales.infrastructure.persistence.user;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.UserRepository;
+import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
@@ -58,7 +59,17 @@ public class UserRepositoryAdapter implements UserRepository {
 
     @Override
     public void updateStatus(Long id, UserStatus status, boolean revokeTokens) {
-        repository.updateStatus(id, status, revokeTokens ? 1 : 0);
+        dbGuard.run(() -> repository.updateStatus(id, status, revokeTokens ? 1 : 0));
+    }
+
+    @Override
+    public void updateRole(Long id, Role role, boolean revokeTokens) {
+        dbGuard.run(() -> repository.updateRole(id, role, revokeTokens ? 1 : 0));
+    }
+
+    @Override
+    public void revokeAllTokens(Long id) {
+        dbGuard.run(() -> repository.incrementTokenVersion(id));
     }
 
     private User toDomain(UserJpaEntity entity) {

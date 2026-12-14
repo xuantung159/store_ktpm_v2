@@ -8,17 +8,21 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import vn.edu.sales.application.port.out.TokenBlacklistStore;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.exception.ServiceUnavailableException;
 import vn.edu.sales.domain.model.AuthIdentity;
+import vn.edu.sales.domain.model.Permission;
 import vn.edu.sales.domain.model.UserStatus;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,25 +30,32 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Verifies the JWT and checks it against the account on every request, so a locked account, a changed role
- * or a fresh password change stops old tokens working at once instead of when they expire.
- * The account lookup goes through {@link UserRepository#findIdentityByEmail}, which a cache may answer
- * (AUTH_USER_CACHE_ENABLED); evictions on password change and on lock keep that cache consistent.
+ * Verifies the JWT, checks the token blacklist ({@code jti}) and validates against the account on every request,
+ * so a logged-out token, locked account, changed role, revoked session or fresh password change stops old tokens
+ * immediately instead of waiting for expiration.
+ * Also populates both the {@code ROLE_*} authority and fine-grained RBAC {@link Permission} authorities.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository users;
+    private final TokenBlacklistStore tokenBlacklist;
     private final ObjectMapper objectMapper;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository users) {
-        this(jwtTokenProvider, users, new ObjectMapper());
+        this(jwtTokenProvider, users, TokenBlacklistStore.NOOP, new ObjectMapper());
+    }
+
+    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository users, ObjectMapper objectMapper) {
+        this(jwtTokenProvider, users, TokenBlacklistStore.NOOP, objectMapper);
     }
 
     @Autowired
-    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository users, ObjectMapper objectMapper) {
+    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserRepository users,
+                                   TokenBlacklistStore tokenBlacklist, ObjectMapper objectMapper) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.users = users;
+        this.tokenBlacklist = tokenBlacklist == null ? TokenBlacklistStore.NOOP : tokenBlacklist;
         this.objectMapper = objectMapper;
     }
 
@@ -64,7 +75,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     var authentication = new UsernamePasswordAuthenticationToken(
                             identity.get().email(),
                             null,
-                            List.of(new SimpleGrantedAuthority("ROLE_" + identity.get().role().name()))
+                            authoritiesFor(identity.get())
                     );
                     authentication.setDetails(identity.get());
                     SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -97,8 +108,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } catch (RuntimeException invalidToken) {
             return Optional.empty();
         }
+        if (tokenBlacklist.isBlacklisted(claims.tokenId())) {
+            return Optional.empty();
+        }
         return users.findIdentityByEmail(claims.email().toLowerCase(Locale.ROOT))
                 .filter(user -> user.status() == UserStatus.ACTIVE)
                 .filter(user -> user.tokenVersion() == claims.tokenVersion());
+    }
+
+    private static List<GrantedAuthority> authoritiesFor(AuthIdentity identity) {
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + identity.role().name()));
+        for (Permission permission : identity.permissions()) {
+            authorities.add(new SimpleGrantedAuthority(permission.name()));
+        }
+        return authorities;
     }
 }

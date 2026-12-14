@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -70,6 +71,7 @@ public class ProductController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('PRODUCT_WRITE')")
     public ProductResponse create(Authentication authentication, @Valid @RequestBody CreateProductRequest request) {
         return ProductResponse.from(productService.create(
                 authentication.getName(), request.sku(), request.name(), request.description(), request.price(), request.stockQuantity()
@@ -77,18 +79,21 @@ public class ProductController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('PRODUCT_WRITE')")
     public ProductResponse update(Authentication authentication, @PathVariable Long id, @Valid @RequestBody UpdateProductRequest request) {
         return ProductResponse.from(productService.update(authentication.getName(), id, request.name(), request.description(),
                 request.price(), request.stockQuantity()));
     }
 
     @PatchMapping("/{id}/stock")
+    @PreAuthorize("hasAuthority('PRODUCT_WRITE')")
     public ProductResponse updateStock(Authentication authentication, @PathVariable Long id, @Valid @RequestBody UpdateStockRequest request) {
         return ProductResponse.from(productService.updateStock(authentication.getName(), id, request.stockQuantity()));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('PRODUCT_WRITE')")
     public void delete(@PathVariable Long id) {
         productService.delete(id);
     }

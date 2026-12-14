@@ -64,7 +64,9 @@ public class SecurityConfig {
         boolean hasScrapeToken = scrapeToken != null && !scrapeToken.isBlank();
         boolean prometheusPublic = !hasScrapeToken && monitoringProperties.getPrometheus().isPublicEnabled();
 
-        List<String> publicPaths = new ArrayList<>(List.of("/api/auth/**", "/swagger-ui/**", "/swagger-ui.html",
+        List<String> publicPaths = new ArrayList<>(List.of(
+                "/api/auth/register", "/api/auth/login",
+                "/swagger-ui/**", "/swagger-ui.html",
                 "/v3/api-docs/**", "/error", "/api/health", "/actuator/health"));
         if (prometheusPublic) {
             publicPaths.add("/actuator/prometheus");
@@ -96,10 +98,21 @@ public class SecurityConfig {
                     if (!prometheusPublic) {
                         auth.requestMatchers("/actuator/prometheus").hasAnyRole("PROMETHEUS", "ADMIN");
                     }
-                    auth.requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
-                            .requestMatchers("/api/cart/**", "/api/cart").hasRole("CUSTOMER")
-                            .requestMatchers("/api/orders/**").hasRole("CUSTOMER")
-                            .requestMatchers("/api/products/**", "/api/admin/**", "/actuator/**").hasRole("ADMIN")
+                    auth.requestMatchers(HttpMethod.POST, "/api/auth/logout", "/api/auth/revoke-all")
+                                    .hasAuthority("TOKEN_REVOKE_SELF")
+                            .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
+                            .requestMatchers("/api/cart/**", "/api/cart").hasAuthority("CART_MANAGE")
+                            .requestMatchers("/api/orders/**")
+                                    .hasAnyAuthority("ORDER_CREATE", "ORDER_READ_OWN", "ORDER_CANCEL_OWN", "ORDER_PAY_OWN")
+                            .requestMatchers("/api/products/**").hasAuthority("PRODUCT_WRITE")
+                            .requestMatchers("/api/admin/orders/**")
+                                    .hasAnyAuthority("ORDER_READ_ALL", "ORDER_UPDATE_STATUS")
+                            .requestMatchers("/api/admin/products/*/inventory", "/api/admin/products/*/inventory/**")
+                                    .hasAnyAuthority("INVENTORY_READ", "INVENTORY_ADJUST")
+                            .requestMatchers("/api/admin/users/**")
+                                    .hasAnyAuthority("USER_STATUS_WRITE", "USER_ROLE_WRITE", "USER_TOKEN_REVOKE")
+                            .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                            .requestMatchers("/actuator/**").hasAuthority("SYSTEM_MONITOR")
                             .anyRequest().authenticated();
                 })
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)

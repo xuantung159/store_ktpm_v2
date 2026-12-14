@@ -7,8 +7,8 @@ import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.Order;
+import vn.edu.sales.domain.model.Permission;
 import vn.edu.sales.domain.model.ProductStatus;
-import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.UserStatus;
 
 import java.util.List;
@@ -63,7 +63,7 @@ public class CartService {
 
     private Long customerId(String email) {
         return users.findIdentityByEmail(email.toLowerCase(Locale.ROOT))
-                .filter(user -> user.role() == Role.CUSTOMER && user.status() == UserStatus.ACTIVE)
+                .filter(user -> user.hasPermission(Permission.CART_MANAGE) && user.status() == UserStatus.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng đang hoạt động")).id();
     }
 }

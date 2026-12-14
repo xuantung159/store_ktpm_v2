@@ -51,27 +51,73 @@
   "paths": {
     "/api/admin/users/{id}/status": {
       "patch": {
-        "tags": ["Admin users"],
+        "tags": [
+          "Admin users"
+        ],
         "operationId": "changeUserStatus",
         "summary": "Khóa hoặc mở khóa tài khoản",
         "description": "Quyền: ADMIN. LOCKED: tài khoản không đăng nhập được và mọi JWT đã cấp bị thu hồi ngay, kể cả sau khi mở khóa. ACTIVE: cho phép đăng nhập lại (phải đăng nhập mới). Không thể đổi trạng thái tài khoản của chính mình (409). Gửi đúng trạng thái hiện tại là no-op 200.",
-        "security": [{ "bearerAuth": [] }],
-        "x-roles": ["ADMIN"],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
         "responses": {
-          "200": { "description": "Thành công.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserResponse" } } } },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" },
-          "500": { "$ref": "#/components/responses/DatabaseError" }
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
         },
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": {
-            "schema": { "$ref": "#/components/schemas/UpdateUserStatusRequest" },
-            "example": { "status": "LOCKED" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserStatusRequest"
+              },
+              "example": {
+                "status": "LOCKED"
+              }
+            }
+          }
         }
       }
     },
@@ -212,6 +258,7 @@
         ],
         "x-roles": [
           "CUSTOMER",
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -261,6 +308,7 @@
         ],
         "x-roles": [
           "CUSTOMER",
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -349,6 +397,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -500,6 +549,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -573,6 +623,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -625,6 +676,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -697,6 +749,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -756,6 +809,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -1038,8 +1092,10 @@
           "CUSTOMER"
         ],
         "parameters": [
-                  { "$ref": "#/components/parameters/IdempotencyKey" }
-                ],
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "responses": {
           "201": {
             "description": "Đã tạo.",
@@ -1070,7 +1126,9 @@
             "description": "Idempotency-Key đã được dùng với nội dung request khác (422).",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ApiError" }
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
               }
             }
           },
@@ -1102,7 +1160,9 @@
         ],
         "operationId": "createOrder",
         "parameters": [
-          { "$ref": "#/components/parameters/IdempotencyKey" }
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
         ],
         "summary": "Đặt đơn trực tiếp",
         "description": "Quyền: CUSTOMER. Thay productId bằng ID thực. Lấy giá từ database, lưu snapshot tên/giá; lưu đơn PENDING, trừ kho và ghi SALE cùng transaction. Không có idempotency key.",
@@ -1144,7 +1204,9 @@
             "description": "Idempotency-Key đã được dùng với nội dung request khác (422).",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ApiError" }
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
               }
             }
           },
@@ -1413,23 +1475,60 @@
     },
     "/api/orders/{id}/mock-pay": {
       "post": {
-        "tags": ["Orders"],
+        "tags": [
+          "Orders"
+        ],
         "operationId": "mockPayMyOrder",
         "summary": "Thanh toán giả lập đơn PENDING_PAYMENT",
         "description": "Quyền: CUSTOMER. Chỉ khi RESERVATION_ENABLED=true và đơn đang PENDING_PAYMENT còn giữ chỗ hiệu lực: chuyển đơn sang CONFIRMED. Giữ chỗ đã hết hạn, đơn đã hủy/hết hạn/đã thanh toán hoặc tính năng tắt trả 409.",
-        "security": [{ "bearerAuth": [] }],
-        "x-roles": ["CUSTOMER"],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
         "responses": {
-          "200": { "description": "Thành công.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderResponse" } } } },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Conflict" },
-          "500": { "$ref": "#/components/responses/DatabaseError" }
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
         },
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
         ]
       }
     },
@@ -1447,6 +1546,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -1500,6 +1600,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -1556,6 +1657,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -1612,6 +1714,7 @@
           }
         ],
         "x-roles": [
+          "STAFF",
           "ADMIN"
         ],
         "responses": {
@@ -1669,6 +1772,216 @@
           }
         }
       }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "logout",
+        "summary": "Đăng xuất phiên hiện tại (blacklist JWT hiện tại)",
+        "description": "Quyền: TOKEN_REVOKE_SELF (CUSTOMER, STAFF, ADMIN). Đưa jti của JWT hiện tại vào blacklist cho đến hết hạn. Các phiên khác trên thiết bị khác vẫn giữ nguyên.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "STAFF",
+          "ADMIN"
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã thu hồi JWT hiện tại."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
+    },
+    "/api/auth/revoke-all": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "revokeAllSessions",
+        "summary": "Thu hồi toàn bộ JWT của chính mình trên mọi thiết bị",
+        "description": "Quyền: TOKEN_REVOKE_SELF (CUSTOMER, STAFF, ADMIN). Tăng token_version trong DB và blacklist JWT hiện tại, buộc đăng nhập lại trên mọi thiết bị.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "STAFF",
+          "ADMIN"
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã thu hồi toàn bộ phiên đăng nhập."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/role": {
+      "patch": {
+        "tags": [
+          "Admin users"
+        ],
+        "operationId": "changeUserRole",
+        "summary": "Thay đổi vai trò RBAC của tài khoản",
+        "description": "Quyền: USER_ROLE_WRITE (ADMIN). Đổi vai trò tài khoản mục tiêu sang CUSTOMER/STAFF/ADMIN và tự động tăng token_version để thu hồi mọi JWT cũ. Không thể tự đổi vai trò của chính mình (409).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserRoleRequest"
+              },
+              "example": {
+                "role": "STAFF"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/revoke-tokens": {
+      "post": {
+        "tags": [
+          "Admin users"
+        ],
+        "operationId": "revokeUserTokens",
+        "summary": "Thu hồi toàn bộ JWT của một người dùng",
+        "description": "Quyền: USER_TOKEN_REVOKE (ADMIN). Tăng token_version của người dùng mục tiêu để vô hiệu hóa ngay mọi JWT đang lưu hành mà không khóa tài khoản.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã thu hồi toàn bộ JWT của tài khoản mục tiêu."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1685,7 +1998,10 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "schema": { "type": "string", "maxLength": 128 },
+        "schema": {
+          "type": "string",
+          "maxLength": 128
+        },
         "description": "Tùy chọn. Chỉ có tác dụng khi IDEMPOTENCY_ENABLED=true: gửi lại cùng khóa và cùng nội dung sẽ nhận đúng response cũ, không tạo đơn mới. Tối đa 128 ký tự."
       },
       "Page": {
@@ -1751,25 +2067,58 @@
       }
     },
     "schemas": {
-      "UserStatus": { "type": "string", "enum": ["ACTIVE", "LOCKED"] },
+      "UserStatus": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "LOCKED"
+        ]
+      },
       "UpdateUserStatusRequest": {
-        "type": "object", "required": ["status"],
-        "properties": { "status": { "$ref": "#/components/schemas/UserStatus" } }
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          }
+        }
       },
       "AdminUserResponse": {
-        "type": "object", "required": ["id", "email", "fullName", "role", "status"],
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "fullName",
+          "role",
+          "status"
+        ],
         "properties": {
-          "id": { "type": "integer", "format": "int64" },
-          "email": { "type": "string", "format": "email" },
-          "fullName": { "type": "string" },
-          "role": { "$ref": "#/components/schemas/Role" },
-          "status": { "$ref": "#/components/schemas/UserStatus" }
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          }
         }
       },
       "Role": {
         "type": "string",
         "enum": [
           "CUSTOMER",
+          "STAFF",
           "ADMIN"
         ]
       },
@@ -1783,12 +2132,12 @@
       "OrderStatus": {
         "type": "string",
         "enum": [
-          "PENDING", 
-          "PENDING_PAYMENT", 
-          "CONFIRMED", 
-          "SHIPPING", 
-          "COMPLETED", 
-          "CANCELLED", 
+          "PENDING",
+          "PENDING_PAYMENT",
+          "CONFIRMED",
+          "SHIPPING",
+          "COMPLETED",
+          "CANCELLED",
           "EXPIRED"
         ]
       },
@@ -1875,7 +2224,8 @@
           "id",
           "email",
           "fullName",
-          "roles"
+          "roles",
+          "permissions"
         ],
         "properties": {
           "id": {
@@ -1893,6 +2243,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Role"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }
@@ -2454,7 +2810,7 @@
             "type": "string",
             "enum": [
               "OPENING_BALANCE",
-            "PURCHASE",
+              "PURCHASE",
               "SALE",
               "SALE_REVERSAL",
               "ADJUSTMENT_IN",
@@ -2563,6 +2919,17 @@
           "stage": {
             "type": "string",
             "example": "base"
+          }
+        }
+      },
+      "UpdateUserRoleRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
           }
         }
       }

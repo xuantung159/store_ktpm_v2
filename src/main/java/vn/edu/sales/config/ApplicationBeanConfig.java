@@ -73,8 +73,9 @@ public class ApplicationBeanConfig {
 
     @Bean
     AuthService authService(UserRepository users, PasswordHasher passwords, TokenProvider tokens,
-                            LoginAttemptLimiter loginAttempts, StoreMetricsRecorder metrics) {
-        return new AuthService(users, passwords, tokens, loginAttempts, metrics);
+                            LoginAttemptLimiter loginAttempts, StoreMetricsRecorder metrics,
+                            TokenBlacklistStore tokenBlacklist, TransactionRunner transactions) {
+        return new AuthService(users, passwords, tokens, loginAttempts, metrics, tokenBlacklist, transactions);
     }
 
     @Bean
@@ -85,8 +86,9 @@ public class ApplicationBeanConfig {
 
     @Bean
     PasswordChangeService passwordChangeService(UserRepository users, PasswordHasher passwords,
-                                                TransactionRunner transactions) {
-        return new PasswordChangeService(users, passwords, transactions);
+                                                TransactionRunner transactions, TokenProvider tokens,
+                                                TokenBlacklistStore tokenBlacklist) {
+        return new PasswordChangeService(users, passwords, transactions, tokens, tokenBlacklist);
     }
 
     @Bean

@@ -68,6 +68,12 @@ app:
       # Temporarily lock an email after N failed login attempts during lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}
+    token-blacklist:
+      # memory (mặc định cho H2/local) | redis (chia sẻ giữa nhiều instance qua Redis với fallback memory)
+      backend: ${TOKEN_BLACKLIST_BACKEND:memory}
+      key-prefix: ${TOKEN_BLACKLIST_KEY_PREFIX:store}
+      redis-retry-after: ${TOKEN_BLACKLIST_REDIS_RETRY_AFTER:PT5S}
+      max-memory-entries: ${TOKEN_BLACKLIST_MAX_MEMORY_ENTRIES:100000}
   search:
     products:
       mode: ${PRODUCT_SEARCH_MODE:like}

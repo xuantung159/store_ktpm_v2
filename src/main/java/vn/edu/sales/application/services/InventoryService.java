@@ -6,7 +6,9 @@ import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
+import vn.edu.sales.domain.model.Permission;
 import vn.edu.sales.domain.model.Product;
+import vn.edu.sales.domain.model.UserStatus;
 
 import java.util.List;
 import java.util.Locale;
@@ -40,7 +42,8 @@ public class InventoryService {
             if (after < 0 || after > Integer.MAX_VALUE)
                 throw new BusinessConflictException("Tồn kho sau điều chỉnh không hợp lệ");
             Long actorId = users.findIdentityByEmail(actorEmail.toLowerCase(Locale.ROOT))
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng")).id();
+                    .filter(user -> user.hasPermission(Permission.INVENTORY_ADJUST) && user.status() == UserStatus.ACTIVE)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người điều chỉnh kho đang hoạt động")).id();
             products.save(before.withStock((int) after));
             String reference = "ADJ-" + UUID.randomUUID().toString().substring(0, 18).toUpperCase(Locale.ROOT);
             movements.record(productId, null, change > 0 ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT",

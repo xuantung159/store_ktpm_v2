@@ -2,6 +2,7 @@ package vn.edu.sales.api.system.order;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.Authentication;
 import vn.edu.sales.application.services.OrderService;
@@ -17,6 +18,7 @@ public class AdminOrderController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
     public OrderController.PagedOrders getAll(@RequestParam(required = false) OrderStatus status,
                                               @RequestParam(defaultValue = "0") int page,
                                               @RequestParam(defaultValue = "20") int size) {
@@ -24,11 +26,13 @@ public class AdminOrderController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
     public OrderController.OrderResponse detail(@PathVariable Long id) {
         return OrderController.OrderResponse.from(orderService.getAdminById(id));
     }
 
     @GetMapping("/search")
+    @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
     public OrderController.PagedOrders search(@RequestParam(required = false) OrderStatus status,
                                               @RequestParam(defaultValue = "") String code,
                                               @RequestParam(defaultValue = "0") int page,
@@ -37,6 +41,7 @@ public class AdminOrderController {
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAuthority('ORDER_UPDATE_STATUS')")
     public OrderController.OrderResponse updateStatus(Authentication authentication, @PathVariable Long id,
                                                       @Valid @RequestBody UpdateOrderStatusRequest request) {
         return OrderController.OrderResponse.from(orderService.changeStatus(authentication.getName(), id, request.status()));
