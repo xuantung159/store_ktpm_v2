@@ -19,6 +19,7 @@ Nginx Load Balancer + Gatekeeper (round-robin, X-Upstream-Addr)
    - Auth User Cache     - Idempotency keys
    - Rate Limit (Lua)    - Inventory locking & Reservations
    - LoginAttemptLimiter (Lua)
+   - Token Blacklist (JWT revocation)
 
 Prometheus (nội bộ Docker) ──▶ scrape api-1:8080, api-2:8080, api-3:8080 (/actuator/prometheus)
        │
@@ -33,6 +34,7 @@ Prometheus (nội bộ Docker) ──▶ scrape api-1:8080, api-2:8080, api-3:80
 3. **Distributed Rate Limiter & `LoginAttemptLimiter` (Redis)**:
    - `RATE_LIMIT_BACKEND=redis` + `RATE_LIMIT_TRUST_FORWARDED_FOR=true` chia sẻ token bucket qua Redis.
    - `LOGIN_ATTEMPT_BACKEND=redis` dùng Lua script (`redis/login_attempt_failure.lua`) đếm số lần đăng nhập sai tập trung trên Redis, có fallback tự động về in-memory nếu Redis tạm gián đoạn.
+   - `TOKEN_BLACKLIST_BACKEND=redis` (kèm `TOKEN_BLACKLIST_KEY_PREFIX`, `TOKEN_BLACKLIST_REDIS_RETRY_AFTER`) chia sẻ danh sách JWT bị thu hồi/đăng xuất giữa cả 3 instance qua Redis thay vì rơi về `memory`.
 4. **Scheduled Jobs chỉ chạy ở 1 instance**:
    - `SchedulingConfig` bật `@EnableScheduling` theo cờ `APP_SCHEDULING_ENABLED` (`app.scheduling.enabled`).
    - `compose.scale.yaml` đặt `APP_SCHEDULING_ENABLED=true` chỉ ở `api-1` (leader) và `false` ở `api-2`, `api-3` để `ReservationExpiryJob` và `IdempotencyCleanupJob` không chạy trùng lặp.

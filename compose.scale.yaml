@@ -2,7 +2,7 @@ name: single-store-team
 
 # Horizontal Scaling + Load Balancing + Gatekeeper stack:
 #   Nginx LB/Gatekeeper (port 18080) -> api-1 (scheduler leader) + api-2 + api-3
-#   Shared MySQL + Shared Redis (Product Cache, Auth User Cache, Rate Limiter, Login Attempt Limiter)
+#   Shared MySQL + Shared Redis (Product Cache, Auth User Cache, Rate Limiter, Login Attempt Limiter, Token Blacklist)
 #   Prometheus scrapes all 3 API instances internally (/actuator blocked externally by Nginx) -> Grafana
 #
 # Run: docker compose -f compose.scale.yaml up -d --build
@@ -38,6 +38,9 @@ x-api-environment: &api-env
   RATE_LIMIT_LOGIN_REFILL_TOKENS: ${RATE_LIMIT_LOGIN_REFILL_TOKENS:-5}
   RATE_LIMIT_LOGIN_REFILL_PERIOD: ${RATE_LIMIT_LOGIN_REFILL_PERIOD:-PT15M}
   LOGIN_ATTEMPT_BACKEND: ${LOGIN_ATTEMPT_BACKEND:-redis}
+  TOKEN_BLACKLIST_BACKEND: ${TOKEN_BLACKLIST_BACKEND:-redis}
+  TOKEN_BLACKLIST_KEY_PREFIX: ${TOKEN_BLACKLIST_KEY_PREFIX:-store}
+  TOKEN_BLACKLIST_REDIS_RETRY_AFTER: ${TOKEN_BLACKLIST_REDIS_RETRY_AFTER:-PT5S}
   AUTH_USER_CACHE_ENABLED: ${AUTH_USER_CACHE_ENABLED:-true}
   AUTH_USER_CACHE_TTL: ${AUTH_USER_CACHE_TTL:-PT30S}
   MONITORING_ENVIRONMENT: ${MONITORING_ENVIRONMENT:-docker-scale}
