@@ -5,10 +5,12 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.OrderSearchStore;
 import vn.edu.sales.domain.model.OrderStatus;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,9 +28,16 @@ import java.util.List;
 @ConditionalOnProperty(name = "app.order.search-mode", havingValue = "batch")
 public class CriteriaOrderSearchStore implements OrderSearchStore {
     private final EntityManager entityManager;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public CriteriaOrderSearchStore(EntityManager entityManager) {
+        this(entityManager, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    @Autowired
+    public CriteriaOrderSearchStore(EntityManager entityManager, DatabaseCircuitBreakerGuard dbGuard) {
         this.entityManager = entityManager;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
     }
 
     @Override
@@ -37,27 +46,29 @@ public class CriteriaOrderSearchStore implements OrderSearchStore {
             throw new IllegalArgumentException("page phải >= 0, size từ 1 đến 100");
         }
         String query = code == null ? "" : code;
-        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        return dbGuard.execute(() -> {
+            CriteriaBuilder cb = entityManager.getCriteriaBuilder();
 
-        CriteriaQuery<Long> countQuery = cb.createQuery(Long.class);
-        Root<OrderJpaEntity> countRoot = countQuery.from(OrderJpaEntity.class);
-        countQuery.select(cb.count(countRoot)).where(filters(cb, countRoot, customerUserId, status, query));
-        Long counted = entityManager.createQuery(countQuery).getSingleResult();
-        long total = counted == null ? 0 : counted;
+            CriteriaQuery<Long> countQuery = cb.createQuery(Long.class);
+            Root<OrderJpaEntity> countRoot = countQuery.from(OrderJpaEntity.class);
+            countQuery.select(cb.count(countRoot)).where(filters(cb, countRoot, customerUserId, status, query));
+            Long counted = entityManager.createQuery(countQuery).getSingleResult();
+            long total = counted == null ? 0 : counted;
 
-        long offset = (long) page * size;
-        if (offset >= total) return new Result(List.of(), total);
+            long offset = (long) page * size;
+            if (offset >= total) return new Result(List.of(), total);
 
-        CriteriaQuery<Long> idQuery = cb.createQuery(Long.class);
-        Root<OrderJpaEntity> root = idQuery.from(OrderJpaEntity.class);
-        idQuery.select(root.<Long>get("id"))
-                .where(filters(cb, root, customerUserId, status, query))
-                .orderBy(cb.desc(root.get("createdAt")), cb.desc(root.get("id")));
-        List<Long> ids = entityManager.createQuery(idQuery)
-                .setFirstResult(Math.toIntExact(offset))
-                .setMaxResults(size)
-                .getResultList();
-        return new Result(ids, total);
+            CriteriaQuery<Long> idQuery = cb.createQuery(Long.class);
+            Root<OrderJpaEntity> root = idQuery.from(OrderJpaEntity.class);
+            idQuery.select(root.<Long>get("id"))
+                    .where(filters(cb, root, customerUserId, status, query))
+                    .orderBy(cb.desc(root.get("createdAt")), cb.desc(root.get("id")));
+            List<Long> ids = entityManager.createQuery(idQuery)
+                    .setFirstResult(Math.toIntExact(offset))
+                    .setMaxResults(size)
+                    .getResultList();
+            return new Result(ids, total);
+        });
     }
 
     private static Predicate[] filters(CriteriaBuilder cb, Root<OrderJpaEntity> root,

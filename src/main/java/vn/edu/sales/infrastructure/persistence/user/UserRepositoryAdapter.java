@@ -58,7 +58,7 @@ public class UserRepositoryAdapter implements UserRepository {
 
     @Override
     public void updateStatus(Long id, UserStatus status, boolean revokeTokens) {
-        repository.updateStatus(id, status, revokeTokens ? 1 : 0);
+        dbGuard.run(() -> repository.updateStatus(id, status, revokeTokens ? 1 : 0));
     }
 
     private User toDomain(UserJpaEntity entity) {

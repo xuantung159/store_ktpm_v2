@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.port.out.ProductSearchStrategy;
 import vn.edu.sales.domain.model.Product;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.util.Arrays;
 import java.util.List;
@@ -23,13 +24,21 @@ public class FullTextProductSearchStrategy implements ProductSearchStrategy {
     private final ProductSearchStrategy fallback;
     private final SearchCountCache counts;
     private final int minTokenSize;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public FullTextProductSearchStrategy(JdbcTemplate jdbc, ProductSearchStrategy fallback,
                                          SearchCountCache counts, int minTokenSize) {
+        this(jdbc, fallback, counts, minTokenSize, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    public FullTextProductSearchStrategy(JdbcTemplate jdbc, ProductSearchStrategy fallback,
+                                         SearchCountCache counts, int minTokenSize,
+                                         DatabaseCircuitBreakerGuard dbGuard) {
         this.jdbc = jdbc;
         this.fallback = fallback;
         this.counts = counts;
         this.minTokenSize = minTokenSize;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
     }
 
     @Override
@@ -37,9 +46,11 @@ public class FullTextProductSearchStrategy implements ProductSearchStrategy {
         Optional<Filter> filter = filter(query);
         if (filter.isEmpty()) return fallback.search(query, page, size);
         Filter f = filter.get();
-        List<Product> items = jdbc.query(SELECT + f.where() + " ORDER BY p.id DESC LIMIT ? OFFSET ?",
-                ProductRows.MAPPER, with(f.args(), size, (long) page * size));
-        return page(items, page, size, total(f));
+        return dbGuard.execute(() -> {
+            List<Product> items = jdbc.query(SELECT + f.where() + " ORDER BY p.id DESC LIMIT ? OFFSET ?",
+                    ProductRows.MAPPER, with(f.args(), size, (long) page * size));
+            return page(items, page, size, total(f));
+        });
     }
 
     @Override
@@ -47,9 +58,11 @@ public class FullTextProductSearchStrategy implements ProductSearchStrategy {
         Optional<Filter> filter = filter(query);
         if (filter.isEmpty()) return fallback.searchAfter(query, afterId, size);
         Filter f = filter.get();
-        List<Product> items = jdbc.query(SELECT + f.where() + " AND p.id < ? ORDER BY p.id DESC LIMIT ?",
-                ProductRows.MAPPER, with(f.args(), afterId, size));
-        return page(items, 0, size, total(f));
+        return dbGuard.execute(() -> {
+            List<Product> items = jdbc.query(SELECT + f.where() + " AND p.id < ? ORDER BY p.id DESC LIMIT ?",
+                    ProductRows.MAPPER, with(f.args(), afterId, size));
+            return page(items, 0, size, total(f));
+        });
     }
 
     private Optional<Filter> filter(String query) {

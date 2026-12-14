@@ -69,6 +69,14 @@ class CircuitBreakerApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
                 .andExpect(jsonPath("$.path").value("/api/products"));
 
+        // Keyset search endpoint (hits LikeProductSearchStrategy.searchAfter) -> 503 SERVICE_UNAVAILABLE + Retry-After
+        mvc.perform(get("/api/products/search").param("afterId", "10").param("size", "5"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.path").value("/api/products/search"));
+
         // Authenticated endpoint (hits JwtAuthenticationFilter) -> 503 SERVICE_UNAVAILABLE + Retry-After
         mvc.perform(get("/api/users/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
