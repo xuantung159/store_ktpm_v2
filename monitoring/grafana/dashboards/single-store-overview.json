@@ -405,6 +405,63 @@
       ],
       "title": "JVM Threads & Redis Exporter",
       "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 41 },
+      "id": 105,
+      "title": "6. Mở rộng ngang & Phân tải (Horizontal Scaling & Load Balancing)",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "green", "value": 2 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 4, "x": 0, "y": 42 },
+      "id": 21,
+      "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [
+        { "expr": "sum(up{job=\"single-store-api\"})", "refId": "A" }
+      ],
+      "title": "Active API Instances",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "decimals": 2, "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 10, "x": 4, "y": 42 },
+      "id": 22,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["mean", "lastNotNull"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum by (instance) (rate(http_server_requests_seconds_count{application=\"single-store-service\",uri!~\"/actuator.*\"}[1m]))", "legendFormat": "{{instance}}", "refId": "A" }
+      ],
+      "title": "Throughput (RPS) theo từng Instance",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "decimals": 1, "unit": "ms" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 10, "x": 14, "y": 42 },
+      "id": 23,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["mean", "lastNotNull"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "1000 * histogram_quantile(0.95, sum by (le, instance) (rate(http_server_requests_seconds_bucket{application=\"single-store-service\",uri!~\"/actuator.*\"}[5m])))", "legendFormat": "{{instance}} p95", "refId": "A" }
+      ],
+      "title": "Latency p95 theo từng Instance (ms)",
+      "type": "timeseries"
     }
   ],
   "refresh": "10s",

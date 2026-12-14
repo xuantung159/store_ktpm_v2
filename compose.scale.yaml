@@ -1,0 +1,205 @@
+name: single-store-team
+
+# Horizontal Scaling + Load Balancing + Gatekeeper stack:
+#   Nginx LB/Gatekeeper (port 18080) -> api-1 (scheduler leader) + api-2 + api-3
+#   Shared MySQL + Shared Redis (Product Cache, Auth User Cache, Rate Limiter, Login Attempt Limiter)
+#   Prometheus scrapes all 3 API instances internally (/actuator blocked externally by Nginx) -> Grafana
+#
+# Run: docker compose -f compose.scale.yaml up -d --build
+
+x-api-environment: &api-env
+  SPRING_PROFILES_ACTIVE: mysql
+  SERVER_PORT: 8080
+  DB_URL: jdbc:mysql://mysql:3306/single_store_team?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Bangkok
+  DB_USERNAME: ${MYSQL_USER:-single_store_team_user}
+  DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+  PRODUCT_SEARCH_MODE: ${PRODUCT_SEARCH_MODE:-like}
+  PRODUCT_SEARCH_COUNT_CACHE_TTL: ${PRODUCT_SEARCH_COUNT_CACHE_TTL:-PT0S}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+  PRODUCT_CACHE_ENABLED: ${PRODUCT_CACHE_ENABLED:-true}
+  PRODUCT_CACHE_INVALIDATION_MODE: ${PRODUCT_CACHE_INVALIDATION_MODE:-full}
+  INVENTORY_STRATEGY: ${INVENTORY_STRATEGY:-pessimistic}
+  RESERVATION_ENABLED: ${RESERVATION_ENABLED:-true}
+  RESERVATION_TTL: ${RESERVATION_TTL:-PT15M}
+  IDEMPOTENCY_ENABLED: ${IDEMPOTENCY_ENABLED:-true}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  ORDER_SEARCH_MODE: ${ORDER_SEARCH_MODE:-batch}
+  # Distributed Redis state across all API instances:
+  RATE_LIMIT_BACKEND: ${RATE_LIMIT_BACKEND:-redis}
+  RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+  RATE_LIMIT_TRUST_FORWARDED_FOR: ${RATE_LIMIT_TRUST_FORWARDED_FOR:-true}
+  RATE_LIMIT_API_CAPACITY: ${RATE_LIMIT_API_CAPACITY:-100}
+  RATE_LIMIT_API_REFILL_TOKENS: ${RATE_LIMIT_API_REFILL_TOKENS:-50}
+  RATE_LIMIT_LOGIN_CAPACITY: ${RATE_LIMIT_LOGIN_CAPACITY:-5}
+  RATE_LIMIT_LOGIN_REFILL_TOKENS: ${RATE_LIMIT_LOGIN_REFILL_TOKENS:-5}
+  RATE_LIMIT_LOGIN_REFILL_PERIOD: ${RATE_LIMIT_LOGIN_REFILL_PERIOD:-PT15M}
+  LOGIN_ATTEMPT_BACKEND: ${LOGIN_ATTEMPT_BACKEND:-redis}
+  AUTH_USER_CACHE_ENABLED: ${AUTH_USER_CACHE_ENABLED:-true}
+  AUTH_USER_CACHE_TTL: ${AUTH_USER_CACHE_TTL:-PT30S}
+  MONITORING_ENVIRONMENT: ${MONITORING_ENVIRONMENT:-docker-scale}
+  PROMETHEUS_PUBLIC_ENABLED: ${PROMETHEUS_PUBLIC_ENABLED:-true}
+  PROMETHEUS_SCRAPE_TOKEN: ${PROMETHEUS_SCRAPE_TOKEN:-}
+
+x-api-healthcheck: &api-healthcheck
+  test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/api/health >/dev/null"]
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 30s
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: single_store_team
+      MYSQL_USER: ${MYSQL_USER:-single_store_team_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3309}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=tcp -h127.0.0.1 -u\"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api-1:
+    build: .
+    image: ${API_IMAGE:-single-store-api:local}
+    environment:
+      <<: *api-env
+      # Only api-1 runs background scheduled jobs (ReservationExpiryJob, IdempotencyCleanupJob).
+      APP_SCHEDULING_ENABLED: "true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck: *api-healthcheck
+
+  api-2:
+    image: ${API_IMAGE:-single-store-api:local}
+    environment:
+      <<: *api-env
+      APP_SCHEDULING_ENABLED: "false"
+    depends_on:
+      api-1:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck: *api-healthcheck
+
+  api-3:
+    image: ${API_IMAGE:-single-store-api:local}
+    environment:
+      <<: *api-env
+      APP_SCHEDULING_ENABLED: "false"
+    depends_on:
+      api-1:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck: *api-healthcheck
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:${LB_HOST_PORT:-18080}:80"
+    volumes:
+      - ./nginx/nginx.scale.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+      api-3:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/nginx-health >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.67.0-alpine
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.scale.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+      api-3:
+        condition: service_healthy
+      redis-exporter:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin123}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/single-store-overview.json
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+volumes:
+  mysql_data:
+  prometheus_data:
+  grafana_data:
