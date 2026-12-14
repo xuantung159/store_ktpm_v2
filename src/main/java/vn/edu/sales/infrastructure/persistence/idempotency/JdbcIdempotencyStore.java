@@ -6,6 +6,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.edu.sales.application.port.out.IdempotencyStore;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -18,11 +19,18 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate newTransaction;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public JdbcIdempotencyStore(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
+        this(jdbc, transactionManager, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    public JdbcIdempotencyStore(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
+                                DatabaseCircuitBreakerGuard dbGuard) {
         this.jdbc = jdbc;
         this.newTransaction = new TransactionTemplate(transactionManager);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
     }
 
     @Override
@@ -32,7 +40,7 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
 
     @Override
     public Outcome begin(Long userId, String key, String requestHash, Instant leaseUntil) {
-        return newTransaction.execute(status -> {
+        return dbGuard.execute(() -> newTransaction.execute(status -> {
             jdbc.update("DELETE FROM idempotency_keys WHERE user_id = ? AND idempotency_key = ? AND expires_at < ?",
                     userId, key, Timestamp.from(Instant.now()));
             try {
@@ -52,25 +60,26 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
                 }
                 return Outcome.of(Kind.IN_PROGRESS);
             }
-        });
+        }));
     }
 
     @Override
     public void complete(Long userId, String key, int responseStatus, String responseBody, Instant expiresAt) {
-        jdbc.update("UPDATE idempotency_keys SET status = 'COMPLETED', response_status = ?, response_body = ?, "
+        dbGuard.run(() -> jdbc.update("UPDATE idempotency_keys SET status = 'COMPLETED', response_status = ?, response_body = ?, "
                         + "expires_at = ? WHERE user_id = ? AND idempotency_key = ?",
-                responseStatus, responseBody, Timestamp.from(expiresAt), userId, key);
+                responseStatus, responseBody, Timestamp.from(expiresAt), userId, key));
     }
 
     @Override
     public void abandon(Long userId, String key) {
-        newTransaction.executeWithoutResult(status -> jdbc.update(
+        dbGuard.run(() -> newTransaction.executeWithoutResult(status -> jdbc.update(
                 "DELETE FROM idempotency_keys WHERE user_id = ? AND idempotency_key = ? AND status = 'PROCESSING'",
-                userId, key));
+                userId, key)));
     }
 
     @Override
     public int deleteExpired(Instant now) {
-        return jdbc.update("DELETE FROM idempotency_keys WHERE expires_at < ?", Timestamp.from(now));
+        return dbGuard.execute(() -> jdbc.update("DELETE FROM idempotency_keys WHERE expires_at < ?",
+                Timestamp.from(now)));
     }
 }

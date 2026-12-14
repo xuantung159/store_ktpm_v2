@@ -7,6 +7,7 @@ import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.Product;
 import vn.edu.sales.domain.model.ProductStatus;
+import vn.edu.sales.infrastructure.persistence.DatabaseCircuitBreakerGuard;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,22 +23,31 @@ public class AtomicInventoryDeductionStrategy implements InventoryDeductionStrat
 
     private final JdbcTemplate jdbc;
     private final ProductCatalogCache cache;
+    private final DatabaseCircuitBreakerGuard dbGuard;
 
     public AtomicInventoryDeductionStrategy(JdbcTemplate jdbc, ProductCatalogCache cache) {
+        this(jdbc, cache, DatabaseCircuitBreakerGuard.noop());
+    }
+
+    public AtomicInventoryDeductionStrategy(JdbcTemplate jdbc, ProductCatalogCache cache,
+                                            DatabaseCircuitBreakerGuard dbGuard) {
         this.jdbc = jdbc;
         this.cache = cache;
+        this.dbGuard = dbGuard == null ? DatabaseCircuitBreakerGuard.noop() : dbGuard;
     }
 
     @Override
     public List<Product> deduct(Map<Long, Integer> quantities) {
         Map<Long, Integer> sorted = new TreeMap<>(quantities);
-        for (Map.Entry<Long, Integer> entry : sorted.entrySet()) {
-            int qty = entry.getValue();
-            if (jdbc.update(DEDUCT, qty, entry.getKey(), qty) != 1) throw failure(entry.getKey());
-        }
         List<Long> ids = new ArrayList<>(sorted.keySet());
-        List<Product> before = load(ids).stream()
-                .map(p -> p.withStock(p.stockQuantity() + sorted.get(p.id()))).toList();
+        List<Product> before = dbGuard.execute(() -> {
+            for (Map.Entry<Long, Integer> entry : sorted.entrySet()) {
+                int qty = entry.getValue();
+                if (jdbc.update(DEDUCT, qty, entry.getKey(), qty) != 1) throw failure(entry.getKey());
+            }
+            return load(ids).stream()
+                    .map(p -> p.withStock(p.stockQuantity() + sorted.get(p.id()))).toList();
+        });
         cache.evictProducts(ids);
         return before;
     }
