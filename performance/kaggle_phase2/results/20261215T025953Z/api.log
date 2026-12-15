@@ -1,0 +1,138 @@
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v3.5.0)
+
+2026-12-15T03:01:31.298Z  INFO 2321 --- [single-store-service] [           main] vn.edu.sales.SalesServiceApplication     : Starting SalesServiceApplication v0.0.1-SNAPSHOT using Java 21.0.12.1 with PID 2321 (/kaggle/working/store_ktpm_v2/target/single-store-service-0.0.1-SNAPSHOT.jar started by root in /kaggle/working/store_ktpm_v2)
+2026-12-15T03:01:31.302Z  INFO 2321 --- [single-store-service] [           main] vn.edu.sales.SalesServiceApplication     : The following 1 profile is active: "mysql"
+2026-12-15T03:01:33.962Z  INFO 2321 --- [single-store-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
+2026-12-15T03:01:33.965Z  INFO 2321 --- [single-store-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-15T03:01:34.260Z  INFO 2321 --- [single-store-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 279 ms. Found 3 JPA repository interfaces.
+2026-12-15T03:01:35.593Z  INFO 2321 --- [single-store-service] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 18080 (http)
+2026-12-15T03:01:35.632Z  INFO 2321 --- [single-store-service] [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-12-15T03:01:35.633Z  INFO 2321 --- [single-store-service] [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/10.1.41]
+2026-12-15T03:01:35.696Z  INFO 2321 --- [single-store-service] [           main] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring embedded WebApplicationContext
+2026-12-15T03:01:35.699Z  INFO 2321 --- [single-store-service] [           main] w.s.c.ServletWebServerApplicationContext : Root WebApplicationContext: initialization completed in 4282 ms
+2026-12-15T03:01:36.586Z  INFO 2321 --- [single-store-service] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-12-15T03:01:37.013Z  INFO 2321 --- [single-store-service] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection com.mysql.cj.jdbc.ConnectionImpl@4af84a76
+2026-12-15T03:01:37.017Z  INFO 2321 --- [single-store-service] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-15T03:01:37.123Z  INFO 2321 --- [single-store-service] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:mysql://127.0.0.1:3306/single_store_team?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true (MySQL 8.0)
+2026-12-15T03:01:37.372Z  INFO 2321 --- [single-store-service] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table `single_store_team`.`flyway_schema_history` does not exist yet
+2026-12-15T03:01:37.378Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 7 migrations (execution time 00:00.039s)
+2026-12-15T03:01:37.410Z  INFO 2321 --- [single-store-service] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table `single_store_team`.`flyway_schema_history` ...
+2026-12-15T03:01:37.584Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema `single_store_team`: << Empty Schema >>
+2026-12-15T03:01:37.623Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema `single_store_team` to version "1 - initial schema"
+2026-12-15T03:01:38.412Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema `single_store_team` to version "2 - demo products"
+2026-12-15T03:01:38.445Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema `single_store_team` to version "3 - user token version"
+2026-12-15T03:01:38.627Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema `single_store_team` to version "4 - product optimistic lock version"
+2026-12-15T03:01:38.633Z  INFO 2321 --- [single-store-service] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +---+
+| 1 |
++---+
+| 1 |
++---+
+
+2026-12-15T03:01:38.657Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema `single_store_team` to version "5 - inventory reservations"
+2026-12-15T03:01:38.966Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema `single_store_team` to version "6 - idempotency keys"
+2026-12-15T03:01:39.058Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema `single_store_team` to version "7 - rbac staff role"
+2026-12-15T03:01:39.238Z  INFO 2321 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 7 migrations to schema `single_store_team`, now at version v7 (execution time 00:01.454s)
+2026-12-15T03:01:39.442Z  INFO 2321 --- [single-store-service] [           main] o.hibernate.jpa.internal.util.LogHelper  : HHH000204: Processing PersistenceUnitInfo [name: default]
+2026-12-15T03:01:39.560Z  INFO 2321 --- [single-store-service] [           main] org.hibernate.Version                    : HHH000412: Hibernate ORM core version 6.6.15.Final
+2026-12-15T03:01:39.631Z  INFO 2321 --- [single-store-service] [           main] o.h.c.internal.RegionFactoryInitiator    : HHH000026: Second-level cache disabled
+2026-12-15T03:01:40.114Z  INFO 2321 --- [single-store-service] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-15T03:01:40.232Z  INFO 2321 --- [single-store-service] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [Connecting through datasource 'HikariDataSource (HikariPool-1)']
+	Database driver: undefined/unknown
+	Database version: 8.0.46
+	Autocommit mode: undefined/unknown
+	Isolation level: undefined/unknown
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-15T03:01:41.774Z  INFO 2321 --- [single-store-service] [           main] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-15T03:01:41.827Z  INFO 2321 --- [single-store-service] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-15T03:01:42.344Z  INFO 2321 --- [single-store-service] [           main] o.s.d.j.r.query.QueryEnhancerFactory     : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-15T03:01:44.161Z  INFO 2321 --- [single-store-service] [           main] o.s.boot.web.servlet.RegistrationBean    : Filter rateLimitFilterRegistration was not registered (disabled)
+2026-12-15T03:01:45.264Z  INFO 2321 --- [single-store-service] [           main] v.e.s.i.cache.RedisProductCatalogCache   : Redis product cache: invalidation-mode=selective
+2026-12-15T03:01:45.726Z  WARN 2321 --- [single-store-service] [           main] .s.s.UserDetailsServiceAutoConfiguration : 
+
+Using generated security password: <REDACTED>
+
+This generated password is for development use only. Your security configuration must be updated before running your application in production.
+
+2026-12-15T03:01:45.736Z  INFO 2321 --- [single-store-service] [           main] r$InitializeUserDetailsManagerConfigurer : Global AuthenticationManager configured with UserDetailsService bean with name inMemoryUserDetailsManager
+2026-12-15T03:01:46.335Z  INFO 2321 --- [single-store-service] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 5 endpoints beneath base path '/actuator'
+2026-12-15T03:01:47.425Z  INFO 2321 --- [single-store-service] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 18080 (http) with context path '/'
+2026-12-15T03:01:47.463Z  INFO 2321 --- [single-store-service] [           main] vn.edu.sales.SalesServiceApplication     : Started SalesServiceApplication in 17.103 seconds (process running for 18.029)
+2026-12-15T03:01:47.564Z  INFO 2321 --- [single-store-service] [io-18080-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-15T03:01:47.564Z  INFO 2321 --- [single-store-service] [io-18080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-12-15T03:01:47.566Z  INFO 2321 --- [single-store-service] [io-18080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 2 ms
+2026-12-15T03:16:56.681Z  INFO 2321 --- [single-store-service] [ionShutdownHook] o.s.b.w.e.tomcat.GracefulShutdown        : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-15T03:16:56.686Z  INFO 2321 --- [single-store-service] [tomcat-shutdown] o.s.b.w.e.tomcat.GracefulShutdown        : Graceful shutdown complete
+2026-12-15T03:16:56.784Z  INFO 2321 --- [single-store-service] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-15T03:16:56.790Z  INFO 2321 --- [single-store-service] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown initiated...
+2026-12-15T03:16:56.798Z  INFO 2321 --- [single-store-service] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown completed.
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v3.5.0)
+
+2026-12-15T03:16:58.914Z  INFO 2652 --- [single-store-service] [           main] vn.edu.sales.SalesServiceApplication     : Starting SalesServiceApplication v0.0.1-SNAPSHOT using Java 21.0.12.1 with PID 2652 (/kaggle/working/store_ktpm_v2/target/single-store-service-0.0.1-SNAPSHOT.jar started by root in /kaggle/working/store_ktpm_v2)
+2026-12-15T03:16:58.918Z  INFO 2652 --- [single-store-service] [           main] vn.edu.sales.SalesServiceApplication     : The following 1 profile is active: "mysql"
+2026-12-15T03:17:01.802Z  INFO 2652 --- [single-store-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
+2026-12-15T03:17:01.805Z  INFO 2652 --- [single-store-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-15T03:17:02.099Z  INFO 2652 --- [single-store-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 278 ms. Found 3 JPA repository interfaces.
+2026-12-15T03:17:03.317Z  INFO 2652 --- [single-store-service] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 18080 (http)
+2026-12-15T03:17:03.336Z  INFO 2652 --- [single-store-service] [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-12-15T03:17:03.337Z  INFO 2652 --- [single-store-service] [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/10.1.41]
+2026-12-15T03:17:03.381Z  INFO 2652 --- [single-store-service] [           main] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring embedded WebApplicationContext
+2026-12-15T03:17:03.382Z  INFO 2652 --- [single-store-service] [           main] w.s.c.ServletWebServerApplicationContext : Root WebApplicationContext: initialization completed in 4369 ms
+2026-12-15T03:17:04.153Z  INFO 2652 --- [single-store-service] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-12-15T03:17:04.410Z  INFO 2652 --- [single-store-service] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection com.mysql.cj.jdbc.ConnectionImpl@10e8c7a2
+2026-12-15T03:17:04.412Z  INFO 2652 --- [single-store-service] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-15T03:17:04.487Z  INFO 2652 --- [single-store-service] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:mysql://127.0.0.1:3306/single_store_team?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true (MySQL 8.0)
+2026-12-15T03:17:04.709Z  INFO 2652 --- [single-store-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 7 migrations (execution time 00:00.051s)
+2026-12-15T03:17:04.729Z  INFO 2652 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema `single_store_team`: 7
+2026-12-15T03:17:04.733Z  INFO 2652 --- [single-store-service] [           main] o.f.core.internal.command.DbMigrate      : Schema `single_store_team` is up to date. No migration necessary.
+2026-12-15T03:17:04.886Z  INFO 2652 --- [single-store-service] [           main] o.hibernate.jpa.internal.util.LogHelper  : HHH000204: Processing PersistenceUnitInfo [name: default]
+2026-12-15T03:17:04.972Z  INFO 2652 --- [single-store-service] [           main] org.hibernate.Version                    : HHH000412: Hibernate ORM core version 6.6.15.Final
+2026-12-15T03:17:05.027Z  INFO 2652 --- [single-store-service] [           main] o.h.c.internal.RegionFactoryInitiator    : HHH000026: Second-level cache disabled
+2026-12-15T03:17:05.472Z  INFO 2652 --- [single-store-service] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-15T03:17:05.675Z  INFO 2652 --- [single-store-service] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [Connecting through datasource 'HikariDataSource (HikariPool-1)']
+	Database driver: undefined/unknown
+	Database version: 8.0.46
+	Autocommit mode: undefined/unknown
+	Isolation level: undefined/unknown
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-15T03:17:07.363Z  INFO 2652 --- [single-store-service] [           main] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-15T03:17:07.420Z  INFO 2652 --- [single-store-service] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-15T03:17:07.833Z  INFO 2652 --- [single-store-service] [           main] o.s.d.j.r.query.QueryEnhancerFactory     : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-15T03:17:09.126Z  INFO 2652 --- [single-store-service] [           main] o.s.boot.web.servlet.RegistrationBean    : Filter rateLimitFilterRegistration was not registered (disabled)
+2026-12-15T03:17:10.870Z  WARN 2652 --- [single-store-service] [           main] .s.s.UserDetailsServiceAutoConfiguration : 
+
+Using generated security password: <REDACTED>
+
+This generated password is for development use only. Your security configuration must be updated before running your application in production.
+
+2026-12-15T03:17:10.882Z  INFO 2652 --- [single-store-service] [           main] r$InitializeUserDetailsManagerConfigurer : Global AuthenticationManager configured with UserDetailsService bean with name inMemoryUserDetailsManager
+2026-12-15T03:17:11.638Z  INFO 2652 --- [single-store-service] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 5 endpoints beneath base path '/actuator'
+2026-12-15T03:17:13.206Z  INFO 2652 --- [single-store-service] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 18080 (http) with context path '/'
+2026-12-15T03:17:13.243Z  INFO 2652 --- [single-store-service] [           main] vn.edu.sales.SalesServiceApplication     : Started SalesServiceApplication in 15.36 seconds (process running for 16.297)
+2026-12-15T03:17:15.018Z  INFO 2652 --- [single-store-service] [io-18080-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-15T03:17:15.019Z  INFO 2652 --- [single-store-service] [io-18080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-12-15T03:17:15.021Z  INFO 2652 --- [single-store-service] [io-18080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 1 ms
+2026-12-15T03:21:18.025Z  INFO 2652 --- [single-store-service] [ionShutdownHook] o.s.b.w.e.tomcat.GracefulShutdown        : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-15T03:21:18.029Z  INFO 2652 --- [single-store-service] [tomcat-shutdown] o.s.b.w.e.tomcat.GracefulShutdown        : Graceful shutdown complete
+2026-12-15T03:21:18.057Z  INFO 2652 --- [single-store-service] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-15T03:21:18.060Z  INFO 2652 --- [single-store-service] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown initiated...
+2026-12-15T03:21:18.069Z  INFO 2652 --- [single-store-service] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown completed.
